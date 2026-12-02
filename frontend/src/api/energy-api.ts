@@ -16,6 +16,8 @@ export const energyClient = axios.create({
   timeout: 120_000,
   headers: {
     Accept: 'application/json',
+    // Evita la pagina intersticial de ngrok en el plan gratuito.
+    'ngrok-skip-browser-warning': 'true',
   },
 });
 
