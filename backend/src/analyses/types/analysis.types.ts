@@ -1,6 +1,7 @@
 export const ANALYSIS_TYPES = ['energy'] as const;
 
-export const MAX_ANALYSIS_FILE_BYTES = 10 * 1024 * 1024;
+// El Excel completo de consumo ronda los 197 MB; se permite hasta 300 MB.
+export const MAX_ANALYSIS_FILE_BYTES = 300 * 1024 * 1024;
 
 export type AnalysisType = (typeof ANALYSIS_TYPES)[number];
 
