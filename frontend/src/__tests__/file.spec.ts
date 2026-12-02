@@ -34,8 +34,15 @@ describe('validateFile', () => {
     expect(validateEnergyFile(createFile('datos.pdf'))).toBe(
       'Selecciona un archivo de Excel con extensión .xlsx o .xls.',
     );
-    expect(validateEnergyFile(createFile('datos.xlsx', 11 * 1024 * 1024))).toBe(
-      'El archivo supera el límite de 10 MB.',
+    expect(validateEnergyFile(createFile('datos.xlsx', 11 * 1024 * 1024))).toBeNull();
+
+    const oversized = {
+      name: 'datos.xlsx',
+      size: 301 * 1024 * 1024,
+      type: '',
+    } as unknown as File;
+    expect(validateEnergyFile(oversized)).toBe(
+      'El archivo supera el límite de 300 MB.',
     );
   });
 });

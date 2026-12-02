@@ -47,7 +47,7 @@
           El archivo se procesó correctamente. Puedes reintentar el guardado sin volver a cargarlo.
         </template>
         <template v-else>
-          Verifica que el Excel conserve sus columnas, no esté protegido y pese menos de 10 MB.
+          Verifica que el Excel conserve sus columnas, no esté protegido y pese menos de {{ maxFileSizeLabel }}.
         </template>
       </p>
       <p v-else-if="limitBlocked" class="error-hint">
@@ -71,7 +71,7 @@
           label="Archivo de facturación"
           :accept="ENERGY_FILE_ACCEPT"
           :max-size="ENERGY_MAX_FILE_SIZE"
-          hint="Formatos .xlsx y .xls · Máximo 10 MB"
+          :hint="`Formatos .xlsx y .xls · Máximo ${maxFileSizeLabel}`"
           :disabled="isBusy"
           @update:model-value="handleFileUpdate"
         >
@@ -186,6 +186,8 @@ const STEPS = [
   { number: 2, label: 'Procesar' },
   { number: 3, label: 'Guardar' },
 ] as const;
+
+const maxFileSizeLabel = `${ENERGY_MAX_FILE_SIZE / (1024 * 1024)} MB`;
 
 const emit = defineEmits<{
   created: [analysis: Analysis];

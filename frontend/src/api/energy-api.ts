@@ -13,7 +13,8 @@ export const IS_ENERGY_MOCK = ENERGY_API_URL.length === 0;
 
 export const energyClient = axios.create({
   baseURL: ENERGY_API_URL || 'http://localhost:8000/api',
-  timeout: 120_000,
+  // El Excel completo puede tardar ~20 minutos en procesarse.
+  timeout: 2_400_000,
   headers: {
     Accept: 'application/json',
     // Evita la pagina intersticial de ngrok en el plan gratuito.
