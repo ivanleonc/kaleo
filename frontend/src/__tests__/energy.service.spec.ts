@@ -1,14 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EnergyDashboardApi } from '@/types/energy';
 
-const { mockPost } = vi.hoisted(() => ({
+const { mockGet, mockPost } = vi.hoisted(() => ({
+  mockGet: vi.fn(),
   mockPost: vi.fn(),
 }));
 
 vi.mock('@/api/energy-api', () => ({
+  ENERGY_ASYNC_THRESHOLD: 50 * 1024 * 1024,
+  ENERGY_ASYNC_UPLOAD_PATH: '/energy/upload/async/',
+  ENERGY_JOBS_PATH: '/energy/jobs/',
   ENERGY_UPLOAD_PATH: '/energy/upload/',
   IS_ENERGY_MOCK: false,
-  energyClient: { post: mockPost },
+  energyClient: { get: mockGet, post: mockPost },
 }));
 
 import {
@@ -69,6 +73,7 @@ function makeFile(name = 'facturacion_cauca.xlsx'): File {
 }
 
 beforeEach(() => {
+  mockGet.mockReset();
   mockPost.mockReset();
 });
 
@@ -186,5 +191,49 @@ describe('uploadEnergyExcel', () => {
     await expect(uploadEnergyExcel(makeFile())).rejects.toThrow(
       /faltan los indicadores/,
     );
+  });
+
+  it('usa el flujo asincrono y espera el job hasta completar', async () => {
+    mockPost.mockResolvedValue({
+      data: {
+        success: true,
+        data: {
+          job_id: 'job-1',
+          file_name: 'grande.xlsx',
+          status: 'PROCESANDO',
+          progress: 50,
+          message: 'Procesando',
+        },
+      },
+    });
+    mockGet.mockResolvedValue({
+      data: {
+        success: true,
+        data: {
+          job_id: 'job-1',
+          file_name: 'grande.xlsx',
+          status: 'COMPLETADO',
+          progress: 100,
+          message: 'Completado',
+          dashboard: API_PAYLOAD,
+        },
+      },
+    });
+
+    const bigFile = makeFile('grande.xlsx');
+    Object.defineProperty(bigFile, 'size', { value: 60 * 1024 * 1024 });
+
+    const dashboard = await uploadEnergyExcel(bigFile);
+
+    expect(mockPost).toHaveBeenCalledWith(
+      '/energy/upload/async/',
+      expect.any(FormData),
+      expect.any(Object),
+    );
+    expect(mockGet).toHaveBeenCalledWith(
+      '/energy/jobs/job-1/',
+      expect.any(Object),
+    );
+    expect(dashboard.kpis.totalClients).toBe(1200);
   });
 });

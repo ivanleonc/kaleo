@@ -350,6 +350,7 @@ async function handleSubmit() {
   }
 
   lastResult.value = result;
+  toast.info('Procesamiento completado. Guardando análisis…');
   await saveResult(result);
 }
 

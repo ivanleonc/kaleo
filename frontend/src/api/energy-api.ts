@@ -9,6 +9,17 @@ export const ENERGY_UPLOAD_PATH =
   (import.meta.env.VITE_ENERGY_UPLOAD_PATH as string | undefined)?.trim() ||
   '/energy/upload/';
 
+export const ENERGY_ASYNC_UPLOAD_PATH =
+  (import.meta.env.VITE_ENERGY_ASYNC_UPLOAD_PATH as string | undefined)?.trim() ||
+  '/energy/upload/async/';
+
+export const ENERGY_JOBS_PATH =
+  (import.meta.env.VITE_ENERGY_JOBS_PATH as string | undefined)?.trim() ||
+  '/energy/jobs/';
+
+// Archivos grandes se procesan en segundo plano con polling.
+export const ENERGY_ASYNC_THRESHOLD = 50 * 1024 * 1024;
+
 export const IS_ENERGY_MOCK = ENERGY_API_URL.length === 0;
 
 export const energyClient = axios.create({
