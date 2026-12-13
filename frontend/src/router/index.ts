@@ -88,6 +88,17 @@ const routes: Array<RouteRecordRaw> = [
     },
   },
   {
+    path: '/companies/:companyId/mining',
+    name: 'Mining',
+    component: () => import('@/views/MiningView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiredPermission: Permissions.ANALYSES.READ,
+      title: 'Minería',
+      moduleCode: 'core.analyses',
+    },
+  },
+  {
     path: '/companies/:companyId/energy',
     redirect: (to) => ({
       path: `/companies/${String(to.params.companyId)}/analyses`,

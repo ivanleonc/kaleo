@@ -1,0 +1,131 @@
+/* Estilos compartidos de los paneles BI de energía (dashboard y minería). */
+
+.bi-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.bi-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--space-4);
+}
+
+.bi-secondary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-5);
+  background-color: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.bi-secondary-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.bi-secondary-item span {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.bi-secondary-item strong {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-main);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.bi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.bi-grid .bi-wide {
+  grid-column: 1 / -1;
+}
+
+.bi-section-title {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.bi-section-subtitle {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.bi-table-wrap {
+  overflow-x: auto;
+}
+
+.bi-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.bi-cell-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bi-cell-main {
+  font-weight: 500;
+  color: var(--text-main);
+}
+
+.bi-cell-sub {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.bi-table-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  padding-top: var(--space-3);
+}
+
+.bi-table-toolbar {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.bi-loading {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--space-4);
+}
+
+.bi-loading .skeleton {
+  height: 110px;
+  border-radius: var(--radius-lg);
+}
+
+.bi-is-refreshing {
+  opacity: 0.55;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+
+@media (max-width: 960px) {
+  .bi-grid {
+    grid-template-columns: 1fr;
+  }
+}

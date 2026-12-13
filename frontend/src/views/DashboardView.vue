@@ -1,72 +1,24 @@
 <template>
   <AuthenticatedLayout>
     <div class="dashboard-content">
-      <UiPageHeader
-        title="Dashboard"
-        :subtitle="welcomeSubtitle"
+      <UiPageHeader title="Dashboard" :subtitle="welcomeSubtitle" />
+
+      <UiTabs
+        v-model="activeTab"
+        :tabs="TABS"
+        group-label="Secciones del dashboard energético"
+        variant="pills"
+        panel-id-prefix="dashboard"
       />
 
-      <UiErrorState v-if="error" :description="error" @retry="reload" />
-
-      <div v-else class="metrics-grid">
-        <router-link :to="companyPath('/members')" class="metric-link" v-permission="Permissions.USERS.READ">
-          <UiMetricCard
-            title="Miembros activos"
-            :value="activeMembers ?? 0"
-            :trend-text="`De un total de ${totalMembers ?? 0}`"
-            :trend-type="(activeMembers ?? 0) > 0 ? 'positive' : 'neutral'"
-            color="blue"
-            :loading="isLoading"
-          >
-            <template #icon>
-              <IconUsers :size="20" stroke-width="2" />
-            </template>
-          </UiMetricCard>
-        </router-link>
-
-        <router-link :to="companyPath('/roles')" class="metric-link" v-permission="Permissions.ROLES.READ">
-          <UiMetricCard
-            title="Roles de acceso"
-            :value="totalRoles ?? 0"
-            trend-text="Niveles de permisos"
-            color="purple"
-            :loading="isLoading"
-          >
-            <template #icon>
-              <IconShieldLock :size="20" stroke-width="2" />
-            </template>
-          </UiMetricCard>
-        </router-link>
-
-        <router-link :to="companyPath('/settings')" class="metric-link" v-permission="Permissions.COMPANY.READ">
-          <UiMetricCard
-            title="Empresa actual"
-            :value="activeCompanyName"
-            :trend-text="activeCompanyRole"
-            color="green"
-            is-text
-            :loading="isLoading"
-          >
-            <template #icon>
-              <IconBuildingStore :size="20" stroke-width="2" />
-            </template>
-          </UiMetricCard>
-        </router-link>
-
-        <router-link :to="companyPath('/profile')" class="metric-link">
-          <UiMetricCard
-            title="Estado"
-            :value="authStore.user?.email_verified ? 'Verificada' : 'Pendiente'"
-            trend-text="Cuenta de email"
-            :color="authStore.user?.email_verified ? 'green' : 'orange'"
-            is-text
-            :loading="isLoading"
-          >
-            <template #icon>
-              <IconMail :size="20" stroke-width="2" />
-            </template>
-          </UiMetricCard>
-        </router-link>
+      <div
+        :id="`dashboard-panel-${activeTab}`"
+        role="tabpanel"
+        :aria-labelledby="`dashboard-tab-${activeTab}`"
+      >
+        <KeepAlive>
+          <component :is="activePanel" :key="activeTab" />
+        </KeepAlive>
       </div>
     </div>
   </AuthenticatedLayout>
@@ -74,64 +26,53 @@
 
 <script setup lang="ts">
 import { computed } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { IconAlertTriangle, IconChartPie, IconLayoutDashboard } from '@tabler/icons-vue';
 import { useAuthStore } from '@/stores/auth.store';
-import { useCompanyStore } from '@/stores/company.store';
-import { useCompanyPath } from '@/composables/useCompanyPath';
-import { useDashboardData } from '@/composables/useDashboardData';
-import { memberService } from '@/services/member.service';
-import { roleService } from '@/services/role.service';
-import { Permissions } from '@/constants/permissions';
 import AuthenticatedLayout from '@/layouts/AuthenticatedLayout.vue';
-import UiMetricCard from '@/components/ui/UiMetricCard.vue';
 import UiPageHeader from '@/components/ui/UiPageHeader.vue';
-import UiErrorState from '@/components/ui/UiErrorState.vue';
-import {
-  IconUsers,
-  IconShieldLock,
-  IconBuildingStore,
-  IconMail,
-} from '@tabler/icons-vue';
+import UiTabs from '@/components/ui/UiTabs.vue';
+import AnomaliasPanel from '@/components/features/energy-bi/AnomaliasPanel.vue';
+import RentabilidadPanel from '@/components/features/energy-bi/RentabilidadPanel.vue';
+import ResumenPanel from '@/components/features/energy-bi/ResumenPanel.vue';
+import type { UiTabItem } from '@/types/ui';
 
+type DashboardTab = 'anomalias' | 'rentabilidad' | 'resumen';
+
+const TABS: UiTabItem[] = [
+  { value: 'anomalias', label: 'Anomalías', icon: IconAlertTriangle },
+  { value: 'rentabilidad', label: 'Rentabilidad', icon: IconChartPie },
+  { value: 'resumen', label: 'Resumen', icon: IconLayoutDashboard },
+];
+
+const PANELS = {
+  anomalias: AnomaliasPanel,
+  rentabilidad: RentabilidadPanel,
+  resumen: ResumenPanel,
+} as const;
+
+const route = useRoute();
+const router = useRouter();
 const authStore = useAuthStore();
-const companyStore = useCompanyStore();
-const { companyId, companyPath } = useCompanyPath();
 
-/**
- * Los conteos salen de `total` del servidor (limit: 1), no de `members.length`:
- * tras la paginación server-side esa longitud es el tamaño de la página, así
- * que "De un total de 20" mentía en cuanto la empresa tenía más de 20 miembros.
- * Se consulta el servicio en vez de `memberStore` para no pisar la página ni los
- * filtros que el usuario dejó en MembersView.
- */
-const { results, isLoading, error, reload } = useDashboardData(
-  {
-    allMembers:    () => memberService.getMembers({ page: 1, limit: 1 }),
-    activeMembers: () => memberService.getMembers({ page: 1, limit: 1, status: 'active' }),
-    roles:         () => roleService.getRoles(),
+/** La pestaña vive en `?tab=` para poder compartir el enlace. */
+const activeTab = computed<string>({
+  get: () => {
+    const tab = route.query.tab;
+    return typeof tab === 'string' && tab in PANELS ? (tab as DashboardTab) : 'anomalias';
   },
-  { watch: companyId },
-);
+  set: (tab) => {
+    void router.replace({ query: { ...route.query, tab } });
+  },
+});
 
-const totalMembers  = computed(() => results.value.allMembers?.total ?? 0);
-const activeMembers = computed(() => results.value.activeMembers?.total ?? 0);
-const totalRoles    = computed(() => results.value.roles?.length ?? 0);
+const activePanel = computed(() => PANELS[activeTab.value as keyof typeof PANELS]);
 
 const welcomeSubtitle = computed(() => {
   const name = authStore.user?.name?.trim();
   return name
-    ? `Bienvenido de nuevo, ${name}. Aquí tienes el resumen de tu workspace.`
-    : 'Aquí tienes el resumen de tu workspace.';
-});
-
-const activeCompany = computed(() =>
-  authStore.user?.tenants?.find((t) => t.id === authStore.activeTenantId)
-  ?? companyStore.allCompanies.find((c) => c.id === authStore.activeTenantId)
-);
-const activeCompanyName = computed(() => activeCompany.value?.name || '---');
-const activeCompanyRole = computed(() => {
-  if (activeCompany.value?.roles?.includes('Owner')) return 'Administrador Principal';
-  if (authStore.isSuperAdmin) return 'Super Admin';
-  return 'Miembro del Equipo';
+    ? `Hola, ${name}. Consumo energético del Cauca: anomalías, rentabilidad y resumen.`
+    : 'Consumo energético del Cauca: anomalías, rentabilidad y resumen.';
 });
 </script>
 
@@ -139,23 +80,6 @@ const activeCompanyRole = computed(() => {
 .dashboard-content {
   display: flex;
   flex-direction: column;
-  gap: var(--space-8);
-}
-
-.metrics-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: var(--space-4);
-}
-
-.metric-link {
-  text-decoration: none;
-  color: inherit;
-  display: block;
-  border-radius: var(--radius-lg);
-}
-.metric-link .metric-card {
-  cursor: pointer;
-  height: 100%;
+  gap: var(--space-6);
 }
 </style>

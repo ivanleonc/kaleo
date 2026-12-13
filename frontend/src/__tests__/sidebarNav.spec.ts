@@ -56,4 +56,28 @@ describe('buildSidebarNav', () => {
       isCore: false,
     });
   });
+
+  it('agrega Minería junto a Analítica cuando el módulo y el permiso existen', () => {
+    const analyses = module({
+      code: 'core.analyses',
+      name: 'Analítica',
+      routes: [
+        { path: '/analyses', name: 'Analyses', title: 'Analítica', permission: 'core.analyses.read', nav: true, order: 20 },
+      ],
+    });
+    const dashboard = module({
+      code: 'core.dashboard',
+      routes: [{ path: '/dashboard', name: 'Dashboard', title: 'Panel', nav: true, order: 10 }],
+    });
+
+    expect(buildSidebarNav([dashboard, analyses], () => true).map((item) => item.name)).toEqual([
+      'Dashboard',
+      'Analyses',
+      'Mining',
+    ]);
+    expect(buildSidebarNav([dashboard, analyses], () => false).map((item) => item.name)).toEqual([
+      'Dashboard',
+    ]);
+    expect(buildSidebarNav([dashboard], () => true).map((item) => item.name)).toEqual(['Dashboard']);
+  });
 });

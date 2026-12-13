@@ -15,11 +15,13 @@ import {
   IconUsers,
   IconBuildingCommunity,
   IconCalendarStats,
+  IconPick,
 } from '@tabler/icons-vue';
 
 const ICONS: Record<string, Component> = {
   dashboard: IconLayoutDashboard,
   analyses: IconChartHistogram,
+  mining: IconPick,
   users: IconUsers,
   branches: IconBuildingCommunity,
   roles: IconShieldLock,
