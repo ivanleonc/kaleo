@@ -4,18 +4,22 @@
  */
 
 /** Filtros comunes de dashboard y minería (valores de formulario). */
+export type EnergyBiMultiValue = Array<string | number>;
+
 export interface EnergyBiFilters {
+  /** Rango de periodos (YYYYMM): un solo valor por extremo. */
   periodFrom: string | number;
   periodTo: string | number;
-  zona: string | number;
-  codigoMunicipio: string | number;
-  categoria: string | number;
-  estratoNum: string | number;
-  esUrbano: string | number;
-  planComercial: string | number;
+  /** Filtros categóricos: admiten varios valores. */
+  zona: EnergyBiMultiValue;
+  codigoMunicipio: EnergyBiMultiValue;
+  categoria: EnergyBiMultiValue;
+  estratoNum: EnergyBiMultiValue;
+  esUrbano: EnergyBiMultiValue;
+  planComercial: EnergyBiMultiValue;
 }
 
-export type EnergyBiQueryParams = Record<string, string | number>;
+export type EnergyBiQueryParams = Record<string, string | number | Array<string | number>>;
 
 // ---------- Catálogo de filtros ----------
 

@@ -186,7 +186,11 @@ import {
   useChartTheme,
   useEnergyQuery,
 } from '@/composables/useEnergyBi';
-import { emptyEnergyBiFilters, energyBiService } from '@/services/energy-bi.service';
+import {
+  cloneEnergyBiFilters,
+  emptyEnergyBiFilters,
+  energyBiService,
+} from '@/services/energy-bi.service';
 import type { EnergyBiFilters } from '@/types/energy-bi';
 import {
   formatCompactNumber,
@@ -200,8 +204,16 @@ const MUNICIPALITY_LIMIT = 10;
 
 const { theme, axis, tooltip, legend } = useChartTheme();
 
-const draft = ref<EnergyBiFilters>(emptyEnergyBiFilters());
-let applied: EnergyBiFilters = emptyEnergyBiFilters();
+const props = defineProps<{
+  /** Filtros con los que arranca el panel (ej. el periodo del análisis). */
+  initialFilters?: EnergyBiFilters | null;
+}>();
+
+const startFilters = () =>
+  props.initialFilters ? cloneEnergyBiFilters(props.initialFilters) : emptyEnergyBiFilters();
+
+const draft = ref<EnergyBiFilters>(startFilters());
+let applied: EnergyBiFilters = startFilters();
 const municipalityPage = ref(1);
 
 const { data, isLoading, error, run } = useEnergyQuery(
@@ -210,7 +222,7 @@ const { data, isLoading, error, run } = useEnergyQuery(
 );
 
 function apply() {
-  applied = { ...draft.value };
+  applied = cloneEnergyBiFilters(draft.value);
   municipalityPage.value = 1;
   void run();
 }

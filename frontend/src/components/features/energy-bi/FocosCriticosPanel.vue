@@ -3,13 +3,13 @@
     <EnergyFiltersBar
       v-model="draft"
       :loading="isLoading"
-      :extra-active="draftRisk ? 1 : 0"
+      :extra-active="draftRisk.length > 0 ? 1 : 0"
       hint="El modelo (reglas + Z-score/IQR + Isolation Forest) puede tardar 2–3 minutos."
       @apply="apply"
       @reset="resetFilters"
     >
       <template #extra>
-        <UiSelect
+        <UiMultiSelect
           v-model="draftRisk"
           label="Nivel de riesgo"
           placeholder="Todos"
@@ -205,12 +205,16 @@ import UiEmptyState from '@/components/ui/UiEmptyState.vue';
 import UiErrorState from '@/components/ui/UiErrorState.vue';
 import UiMetricCard from '@/components/ui/UiMetricCard.vue';
 import UiPagination from '@/components/ui/UiPagination.vue';
-import UiSelect from '@/components/ui/UiSelect.vue';
+import UiMultiSelect from '@/components/ui/UiMultiSelect.vue';
 import EnergyFiltersBar from './EnergyFiltersBar.vue';
 import EnergyBiMetaLine from './EnergyBiMetaLine.vue';
 import './energy-bi.css';
 import { useChartTheme, useEnergyQuery } from '@/composables/useEnergyBi';
-import { emptyEnergyBiFilters, energyBiService } from '@/services/energy-bi.service';
+import {
+  cloneEnergyBiFilters,
+  emptyEnergyBiFilters,
+  energyBiService,
+} from '@/services/energy-bi.service';
 import type { EnergyBiFilters, RiskLevel } from '@/types/energy-bi';
 import type { UiSelectOption } from '@/types/ui';
 import {
@@ -229,9 +233,9 @@ const RISK_OPTIONS: UiSelectOption[] = [
 const { theme, axis, tooltip, legend } = useChartTheme();
 
 const draft = ref<EnergyBiFilters>(emptyEnergyBiFilters());
-const draftRisk = ref<string | number>('');
+const draftRisk = ref<Array<string | number>>([]);
 let applied: EnergyBiFilters = emptyEnergyBiFilters();
-let appliedRisk = '';
+let appliedRisk: Array<string | number> = [];
 const page = ref(1);
 const limit = ref(20);
 
@@ -240,7 +244,7 @@ const { data, isLoading, error, run } = useEnergyQuery(
     energyBiService.getFocosCriticos(
       applied,
       {
-        nivelRiesgo: appliedRisk as RiskLevel | '',
+        nivelRiesgo: appliedRisk,
         limit: limit.value,
         offset: (page.value - 1) * limit.value,
       },
@@ -252,15 +256,15 @@ const { data, isLoading, error, run } = useEnergyQuery(
 const summary = computed(() => data.value!.resumenEjecutivo);
 
 function apply() {
-  applied = { ...draft.value };
-  appliedRisk = String(draftRisk.value || '');
+  applied = cloneEnergyBiFilters(draft.value);
+  appliedRisk = [...draftRisk.value];
   page.value = 1;
   void run();
 }
 
 function resetFilters() {
   draft.value = emptyEnergyBiFilters();
-  draftRisk.value = '';
+  draftRisk.value = [];
   apply();
 }
 

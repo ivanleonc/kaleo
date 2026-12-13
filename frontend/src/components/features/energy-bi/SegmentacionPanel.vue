@@ -105,7 +105,7 @@
               </p>
             </div>
             <div class="priority-select">
-              <UiSelect
+              <UiMultiSelect
                 v-model="priorityFilter"
                 label="Prioridad"
                 placeholder="Todas"
@@ -187,12 +187,16 @@ import UiEmptyState from '@/components/ui/UiEmptyState.vue';
 import UiErrorState from '@/components/ui/UiErrorState.vue';
 import UiMetricCard from '@/components/ui/UiMetricCard.vue';
 import UiPagination from '@/components/ui/UiPagination.vue';
-import UiSelect from '@/components/ui/UiSelect.vue';
+import UiMultiSelect from '@/components/ui/UiMultiSelect.vue';
 import EnergyFiltersBar from './EnergyFiltersBar.vue';
 import EnergyBiMetaLine from './EnergyBiMetaLine.vue';
 import './energy-bi.css';
 import { useEnergyQuery } from '@/composables/useEnergyBi';
-import { emptyEnergyBiFilters, energyBiService } from '@/services/energy-bi.service';
+import {
+  cloneEnergyBiFilters,
+  emptyEnergyBiFilters,
+  energyBiService,
+} from '@/services/energy-bi.service';
 import type { EnergyBiFilters } from '@/types/energy-bi';
 import type { UiSelectOption } from '@/types/ui';
 import {
@@ -207,7 +211,7 @@ const PROFILE_LIMIT = 15;
 
 const draft = ref<EnergyBiFilters>(emptyEnergyBiFilters());
 let applied: EnergyBiFilters = emptyEnergyBiFilters();
-const priorityFilter = ref<string | number>('');
+const priorityFilter = ref<Array<string | number>>([]);
 const profilePage = ref(1);
 
 const { data, isLoading, error, run } = useEnergyQuery(
@@ -218,14 +222,14 @@ const { data, isLoading, error, run } = useEnergyQuery(
 const resumen = computed(() => data.value!.resumenComparativo);
 
 function apply() {
-  applied = { ...draft.value };
+  applied = cloneEnergyBiFilters(draft.value);
   profilePage.value = 1;
   void run();
 }
 
 function resetFilters() {
   draft.value = emptyEnergyBiFilters();
-  priorityFilter.value = '';
+  priorityFilter.value = [];
   apply();
 }
 
@@ -291,8 +295,10 @@ const priorityOptions = computed<UiSelectOption[]>(() =>
 
 const filteredProfiles = computed(() => {
   const all = data.value?.perfiles ?? [];
-  const priority = String(priorityFilter.value || '');
-  return priority ? all.filter((p) => p.prioridadComercialOperativa === priority) : all;
+  const selected = new Set(priorityFilter.value.map(String));
+  return selected.size > 0
+    ? all.filter((p) => selected.has(p.prioridadComercialOperativa))
+    : all;
 });
 
 const pagedProfiles = computed(() => {

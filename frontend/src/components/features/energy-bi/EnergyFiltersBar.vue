@@ -27,42 +27,42 @@
           :options="periodOptions"
           :error="periodError"
         />
-        <UiSelect
+        <UiMultiSelect
           v-model="filters.zona"
           label="Zona"
           placeholder="Todas"
           size="sm"
           :options="zoneOptions"
         />
-        <UiSelect
+        <UiMultiSelect
           v-model="filters.codigoMunicipio"
           label="Municipio"
           placeholder="Todos"
           size="sm"
           :options="municipalityOptions"
         />
-        <UiSelect
+        <UiMultiSelect
           v-model="filters.categoria"
           label="Categoría"
           placeholder="Todas"
           size="sm"
           :options="categoryOptions"
         />
-        <UiSelect
+        <UiMultiSelect
           v-model="filters.estratoNum"
           label="Estrato"
           placeholder="Todos"
           size="sm"
           :options="stratumOptions"
         />
-        <UiSelect
+        <UiMultiSelect
           v-model="filters.esUrbano"
           label="Área"
           placeholder="Urbana y rural"
           size="sm"
           :options="areaOptions"
         />
-        <UiSelect
+        <UiMultiSelect
           v-model="filters.planComercial"
           label="Plan comercial"
           placeholder="Todos"
@@ -91,6 +91,7 @@ import { IconFilter, IconFilterOff, IconSearch } from '@tabler/icons-vue';
 import UiBadge from '@/components/ui/UiBadge.vue';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiCard from '@/components/ui/UiCard.vue';
+import UiMultiSelect from '@/components/ui/UiMultiSelect.vue';
 import UiSelect from '@/components/ui/UiSelect.vue';
 import { useEnergyCatalog } from '@/composables/useEnergyBi';
 import { countActiveFilters } from '@/services/energy-bi.service';
@@ -134,12 +135,15 @@ const zoneOptions = computed<UiSelectOption[]>(() =>
   (catalog.value?.zonas ?? []).map((zona) => ({ label: zona, value: zona })),
 );
 
-/** El catálogo repite el municipio por cada zona: se agrupa por código. */
+/**
+ * El catálogo repite el municipio por cada zona: se agrupa por código. Si hay
+ * zonas elegidas, solo se ofrecen municipios de esas zonas.
+ */
 const municipalityOptions = computed<UiSelectOption[]>(() => {
-  const zona = String(filters.value.zona || '');
+  const zonas = new Set(filters.value.zona.map(String));
   const seen = new Map<string, UiSelectOption>();
   for (const m of catalog.value?.municipios ?? []) {
-    if (zona && m.zona !== zona) continue;
+    if (zonas.size > 0 && !zonas.has(m.zona)) continue;
     if (seen.has(m.codigoMunicipio)) continue;
     seen.set(m.codigoMunicipio, {
       label: m.nombreMunicipio,
@@ -167,13 +171,14 @@ const planOptions = computed<UiSelectOption[]>(() =>
   (catalog.value?.planesComerciales ?? []).map((p) => ({ label: p, value: p })),
 );
 
-// Si cambia la zona y el municipio elegido no pertenece a ella, se limpia.
+// Al cambiar las zonas se descartan los municipios que ya no pertenecen a ellas.
 watch(
-  () => filters.value.zona,
+  () => [...filters.value.zona],
   () => {
-    const code = String(filters.value.codigoMunicipio || '');
-    if (code && !municipalityOptions.value.some((o) => o.value === code)) {
-      filters.value.codigoMunicipio = '';
+    const valid = new Set(municipalityOptions.value.map((o) => String(o.value)));
+    const kept = filters.value.codigoMunicipio.filter((code) => valid.has(String(code)));
+    if (kept.length !== filters.value.codigoMunicipio.length) {
+      filters.value.codigoMunicipio = kept;
     }
   },
 );

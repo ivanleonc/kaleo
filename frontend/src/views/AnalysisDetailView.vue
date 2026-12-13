@@ -107,14 +107,35 @@
           </div>
         </section>
 
-        <EnergyDashboard
-          v-if="energyDashboard"
-          :dashboard="energyDashboard"
-        />
+        <template v-if="analysis.analysis_type === 'energy'">
+          <UiTabs
+            v-model="activeTab"
+            :tabs="energyTabs"
+            group-label="Secciones del dashboard energético"
+            variant="pills"
+            panel-id-prefix="analysis"
+          />
 
-        <UiAlert v-else-if="analysis.analysis_type === 'energy'" type="warning">
-          El resultado de este análisis no tiene el formato esperado para el tablero energético.
-        </UiAlert>
+          <div
+            :id="`analysis-panel-${activeTab}`"
+            role="tabpanel"
+            :aria-labelledby="`analysis-tab-${activeTab}`"
+          >
+            <template v-if="activeTab === 'archivo'">
+              <EnergyDashboard v-if="energyDashboard" :dashboard="energyDashboard" />
+              <UiAlert v-else type="warning">
+                El resultado de este análisis no tiene el formato esperado para el tablero energético.
+              </UiAlert>
+            </template>
+            <KeepAlive v-else>
+              <component
+                :is="ENERGY_PANELS[activeTab as EnergyPanelTab]"
+                :key="`${analysis.id}-${activeTab}`"
+                :initial-filters="analysisFilters"
+              />
+            </KeepAlive>
+          </div>
+        </template>
 
         <section v-else class="unsupported-analysis">
           <div class="unsupported-icon">
@@ -155,8 +176,11 @@
 import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
+  IconAlertTriangle,
   IconArrowLeft,
   IconChartHistogram,
+  IconChartPie,
+  IconLayoutDashboard,
   IconDownload,
   IconFileSpreadsheet,
   IconLink,
@@ -177,6 +201,13 @@ import UiConfirmDialog from '@/components/ui/UiConfirmDialog.vue';
 import AnalysisTypeBadge from '@/components/features/analyses/AnalysisTypeBadge.vue';
 import AnalysisRenameModal from '@/components/features/analyses/AnalysisRenameModal.vue';
 import EnergyDashboard from '@/components/features/energy/EnergyDashboard.vue';
+import AnomaliasPanel from '@/components/features/energy-bi/AnomaliasPanel.vue';
+import RentabilidadPanel from '@/components/features/energy-bi/RentabilidadPanel.vue';
+import ResumenPanel from '@/components/features/energy-bi/ResumenPanel.vue';
+import UiTabs from '@/components/ui/UiTabs.vue';
+import { emptyEnergyBiFilters } from '@/services/energy-bi.service';
+import type { EnergyBiFilters } from '@/types/energy-bi';
+import type { UiTabItem } from '@/types/ui';
 import UiStatList from '@/components/ui/UiStatList.vue';
 import type { StatItem } from '@/components/ui/UiStatList.vue';
 import { useAnalysisStore } from '@/stores/analysis.store';
@@ -235,9 +266,43 @@ const { copyToClipboard } = useClipboard();
 
 const subtitle = computed(() =>
   analysis.value
-    ? 'Consulta los indicadores y zonas críticas del periodo.'
+    ? 'Anomalías, rentabilidad y resumen del consumo energético del periodo.'
     : 'Cargando el resultado guardado de tu análisis.',
 );
+
+// ---------- Dashboard energético (BI) ----------
+
+type EnergyPanelTab = 'anomalias' | 'rentabilidad' | 'resumen';
+
+const ENERGY_PANELS = {
+  anomalias: AnomaliasPanel,
+  rentabilidad: RentabilidadPanel,
+  resumen: ResumenPanel,
+} as const;
+
+const energyTabs: UiTabItem[] = [
+  { value: 'anomalias', label: 'Anomalías', icon: IconAlertTriangle },
+  { value: 'rentabilidad', label: 'Rentabilidad', icon: IconChartPie },
+  { value: 'resumen', label: 'Resumen', icon: IconLayoutDashboard },
+  { value: 'archivo', label: 'Archivo cargado', icon: IconFileSpreadsheet },
+];
+
+/** La pestaña vive en `?tab=` para poder compartir el enlace. */
+const activeTab = computed<string>({
+  get: () => {
+    const tab = route.query.tab;
+    return typeof tab === 'string' && energyTabs.some((t) => t.value === tab) ? tab : 'anomalias';
+  },
+  set: (tab) => {
+    void router.replace({ query: { ...route.query, tab } });
+  },
+});
+
+/** "2025-07", "202507" o una fecha ISO → 202507. */
+function toPeriodKey(value: string | null | undefined): string {
+  const match = /(\d{4})-?(\d{2})/.exec(value ?? '');
+  return match ? `${match[1]}${match[2]}` : '';
+}
 
 const energyDashboard = computed(() => {
   if (!analysis.value || analysis.value.analysis_type !== 'energy') return null;
@@ -258,6 +323,17 @@ const periodRange = computed(() => {
   if (!from && !to) return 'No informado';
   if (from && to) return `${formatDate(from)} – ${formatDate(to)}`;
   return formatDate(from || to || '');
+});
+
+/** Los paneles arrancan filtrados al periodo del archivo del análisis. */
+const analysisFilters = computed<EnergyBiFilters>(() => {
+  const filters = emptyEnergyBiFilters();
+  const from = toPeriodKey(energySummary.value?.periodFrom ?? energyDashboard.value?.meta.periodFrom);
+  const to = toPeriodKey(energySummary.value?.periodTo ?? energyDashboard.value?.meta.periodTo);
+  if (from && to && from > to) return filters;
+  filters.periodFrom = from;
+  filters.periodTo = to;
+  return filters;
 });
 
 const contextStats = computed<StatItem[]>(() => {

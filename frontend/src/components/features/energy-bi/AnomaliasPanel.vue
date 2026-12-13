@@ -8,7 +8,7 @@
       @reset="resetFilters"
     >
       <template #extra>
-        <UiSelect
+        <UiMultiSelect
           v-model="draftExtra.grupoNovedad"
           label="Grupo de novedad"
           placeholder="Todos"
@@ -17,13 +17,15 @@
         />
         <UiInput
           v-model="draftExtra.codigoCircuito"
-          label="Circuito"
-          placeholder="Ej. 16111"
+          label="Circuitos"
+          placeholder="Ej. 16111, 41102"
+          hint="Separa varios con comas"
         />
         <UiInput
           v-model="draftExtra.transformadorPdu"
-          label="Transformador PDU"
-          placeholder="Ej. T1720"
+          label="Transformadores PDU"
+          placeholder="Ej. T1720, T14664"
+          hint="Separa varios con comas"
         />
       </template>
     </EnergyFiltersBar>
@@ -210,6 +212,7 @@ import UiErrorState from '@/components/ui/UiErrorState.vue';
 import UiInput from '@/components/ui/UiInput.vue';
 import UiMetricCard from '@/components/ui/UiMetricCard.vue';
 import UiPagination from '@/components/ui/UiPagination.vue';
+import UiMultiSelect from '@/components/ui/UiMultiSelect.vue';
 import UiSelect from '@/components/ui/UiSelect.vue';
 import EnergyFiltersBar from './EnergyFiltersBar.vue';
 import EnergyBiMetaLine from './EnergyBiMetaLine.vue';
@@ -220,7 +223,12 @@ import {
   useEnergyCatalog,
   useEnergyQuery,
 } from '@/composables/useEnergyBi';
-import { emptyEnergyBiFilters, energyBiService } from '@/services/energy-bi.service';
+import {
+  cloneEnergyBiFilters,
+  emptyEnergyBiFilters,
+  energyBiService,
+  splitList,
+} from '@/services/energy-bi.service';
 import type { AnomalyOrderBy, AnomaliaCriticalZone, EnergyBiFilters } from '@/types/energy-bi';
 import type { UiSelectOption } from '@/types/ui';
 import {
@@ -251,15 +259,27 @@ function noveltyLabel(value: string): string {
 }
 
 function emptyExtra() {
-  return { grupoNovedad: '' as string | number, codigoCircuito: '', transformadorPdu: '' };
+  return {
+    grupoNovedad: [] as Array<string | number>,
+    codigoCircuito: '',
+    transformadorPdu: '',
+  };
 }
 
 const { catalog } = useEnergyCatalog();
 const { theme, palette, axis, tooltip, legend } = useChartTheme();
 
-const draft = ref<EnergyBiFilters>(emptyEnergyBiFilters());
+const props = defineProps<{
+  /** Filtros con los que arranca el panel (ej. el periodo del análisis). */
+  initialFilters?: EnergyBiFilters | null;
+}>();
+
+const startFilters = () =>
+  props.initialFilters ? cloneEnergyBiFilters(props.initialFilters) : emptyEnergyBiFilters();
+
+const draft = ref<EnergyBiFilters>(startFilters());
 const draftExtra = reactive(emptyExtra());
-let applied: EnergyBiFilters = emptyEnergyBiFilters();
+let applied: EnergyBiFilters = startFilters();
 let appliedExtra = emptyExtra();
 
 const orderBy = ref<string | number>('perdida_estimada_kwh');
@@ -267,7 +287,10 @@ const page = ref(1);
 const limit = ref(20);
 
 const extraActive = computed(
-  () => Object.values(draftExtra).filter((v) => String(v ?? '').trim() !== '').length,
+  () =>
+    (draftExtra.grupoNovedad.length > 0 ? 1 : 0) +
+    (splitList(draftExtra.codigoCircuito).length > 0 ? 1 : 0) +
+    (splitList(draftExtra.transformadorPdu).length > 0 ? 1 : 0),
 );
 
 const noveltyOptions = computed<UiSelectOption[]>(() =>
@@ -283,8 +306,8 @@ const { data, isLoading, error, run } = useEnergyQuery(
       applied,
       {
         grupoNovedad: appliedExtra.grupoNovedad,
-        codigoCircuito: appliedExtra.codigoCircuito.toUpperCase(),
-        transformadorPdu: appliedExtra.transformadorPdu.toUpperCase(),
+        codigoCircuito: splitList(appliedExtra.codigoCircuito.toUpperCase()),
+        transformadorPdu: splitList(appliedExtra.transformadorPdu.toUpperCase()),
         orderBy: orderBy.value as AnomalyOrderBy,
         limit: limit.value,
         offset: (page.value - 1) * limit.value,
@@ -295,8 +318,8 @@ const { data, isLoading, error, run } = useEnergyQuery(
 );
 
 function apply() {
-  applied = { ...draft.value };
-  appliedExtra = { ...draftExtra };
+  applied = cloneEnergyBiFilters(draft.value);
+  appliedExtra = { ...draftExtra, grupoNovedad: [...draftExtra.grupoNovedad] };
   page.value = 1;
   void run();
 }
