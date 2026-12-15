@@ -130,7 +130,7 @@
           active-class="active"
         >
           <IconPuzzle :size="22" stroke-width="1.8" />
-          <span class="nav-label">Módulos</span>
+          <span class="nav-label">Plan y módulos</span>
         </router-link>
         <router-link
           v-if="authStore.isSuperAdmin"
@@ -139,7 +139,7 @@
           active-class="active"
         >
           <IconCreditCard :size="22" stroke-width="1.8" />
-          <span class="nav-label">Planes</span>
+          <span class="nav-label">Catálogo de planes</span>
         </router-link>
       </nav>
     </div>

@@ -449,10 +449,11 @@ import UiDetailGrid from '@/components/ui/UiDetailGrid.vue';
 import UiInfoRow from '@/components/ui/UiInfoRow.vue';
 import UiBadge from '@/components/ui/UiBadge.vue';
 import UiTabs from '@/components/ui/UiTabs.vue';
-import type { BadgeVariant, UiTabItem } from '@/types/ui';
+import type { UiTabItem } from '@/types/ui';
 import { IconBuilding, IconEdit, IconPackage, IconWorld } from '@tabler/icons-vue';
 import { useModulesStore } from '@/stores/modules.store';
 import { CURRENCY_OPTIONS, LOCALE_OPTIONS, regionalPreview } from '@/utils/regional';
+import { featureLabel, subscriptionStatus } from '@/utils/plan-format';
 import { useToast } from '@/composables/useToast';
 import { useCompanyPath } from '@/composables/useCompanyPath';
 import { useDirtyForm } from '@/composables/useDirtyForm';
@@ -641,20 +642,7 @@ const completionPercent = computed(() =>
   Math.round(((PROFILE_FIELDS.length - missingFields.value.length) / PROFILE_FIELDS.length) * 100),
 );
 
-const PLAN_STATUS: Record<string, { label: string; variant: BadgeVariant }> = {
-  active: { label: 'Activo', variant: 'success' },
-  trialing: { label: 'En prueba', variant: 'info' },
-  past_due: { label: 'Pago pendiente', variant: 'warning' },
-  canceled: { label: 'Cancelado', variant: 'danger' },
-  expired: { label: 'Vencido', variant: 'danger' },
-};
-const planStatus = computed(
-  () =>
-    PLAN_STATUS[entitlements.value?.plan?.status ?? ''] ?? {
-      label: entitlements.value?.plan?.status ?? '—',
-      variant: 'neutral' as BadgeVariant,
-    },
-);
+const planStatus = computed(() => subscriptionStatus(entitlements.value?.plan?.status));
 
 function longDate(value: string | null | undefined): string {
   if (!value) return '';
@@ -683,25 +671,6 @@ const includedModules = computed(() =>
     .map((code) => ({ code, name: moduleName(code) }))
     .sort((a, b) => a.name.localeCompare(b.name, 'es')),
 );
-
-const FEATURE_LABELS: Record<string, string> = {
-  create: 'Registros creados',
-  seats: 'Usuarios',
-  users: 'Usuarios',
-  members: 'Miembros',
-  projects: 'Proyectos',
-  documents: 'Documentos',
-  storage_mb: 'Almacenamiento (MB)',
-  messages: 'Mensajes',
-  ai_messages: 'Mensajes de IA',
-  branches: 'Sedes',
-};
-
-function featureLabel(code: string): string {
-  if (FEATURE_LABELS[code]) return FEATURE_LABELS[code];
-  const text = code.replace(/[._]/g, ' ');
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
 
 const PERIOD_LABELS: Record<string, string> = {
   month: 'se reinicia cada mes',

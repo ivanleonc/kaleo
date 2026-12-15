@@ -60,6 +60,8 @@ export interface PlanRecord {
   isActive: boolean;
   modules: string[];
   limits: PlanLimitInput[];
+  /** Empresas con suscripción vigente, en prueba o con pago pendiente. */
+  companiesCount?: number;
   createdAt: string;
 }
 

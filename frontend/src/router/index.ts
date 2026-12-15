@@ -113,7 +113,7 @@ const routes: Array<RouteRecordRaw> = [
     meta: {
       requiresAuth: true,
       requiresSuperAdmin: true,
-      title: 'Módulos',
+      title: 'Plan y módulos',
     },
   },
   {
@@ -123,7 +123,7 @@ const routes: Array<RouteRecordRaw> = [
     meta: {
       requiresAuth: true,
       requiresSuperAdmin: true,
-      title: 'Planes',
+      title: 'Catálogo de planes',
     },
   },
   {

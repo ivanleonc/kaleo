@@ -280,7 +280,7 @@ export class PlanRepository {
     if (rows.length === 0) return [];
     const ids = rows.map((row) => row.id);
 
-    const [moduleRows, limitRows] = await Promise.all([
+    const [moduleRows, limitRows, companyRows] = await Promise.all([
       this.db.query(
         `SELECT plan_id, module_code FROM plan_modules
          WHERE plan_id = ANY($1::uuid[])
@@ -295,7 +295,17 @@ export class PlanRepository {
          ORDER BY module_code, feature_code`,
         [ids],
       ) as Promise<Array<LimitRow & { plan_id: string }>>,
+      // Empresas que usan el plan hoy (suscripción vigente o en prueba).
+      this.db.query(
+        `SELECT plan_id, COUNT(DISTINCT company_id)::int AS companies
+         FROM subscriptions
+         WHERE plan_id = ANY($1::uuid[])
+           AND status IN ('active', 'trialing', 'past_due')
+         GROUP BY plan_id`,
+        [ids],
+      ) as Promise<Array<{ plan_id: string; companies: number }>>,
     ]);
+    const companiesByPlan = new Map(companyRows.map((row) => [row.plan_id, Number(row.companies)]));
 
     const modulesByPlan = new Map<string, string[]>();
     for (const row of moduleRows) {
@@ -329,6 +339,7 @@ export class PlanRepository {
       isActive: row.is_active,
       modules: modulesByPlan.get(row.id) ?? [],
       limits: limitsByPlan.get(row.id) ?? [],
+      companiesCount: companiesByPlan.get(row.id) ?? 0,
       createdAt: toIso(row.created_at),
     }));
   }
