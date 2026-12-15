@@ -164,6 +164,7 @@ import UiAvatar from '@/components/ui/UiAvatar.vue';
 import UiBadge from '@/components/ui/UiBadge.vue';
 import type { AuditLog } from '@/types/audit';
 import type { BadgeVariant } from '@/types/ui';
+import { auditActionVariant, auditMethod, describeAuditAction } from '@/utils/audit-format';
 import {
   IconChevronDown,
   IconGlobe,
@@ -184,56 +185,15 @@ const showChanges = ref(false);
 const showResponse = ref(false);
 
 // --- Computed: metadatos de la acción ---
-const methodLabel = computed(() => props.log.action.split(' ')[0] ?? 'UNKNOWN');
+const methodLabel = computed(() => auditMethod(props.log.action));
 
 const cleanPath = computed(() =>
   props.log.action.replace(/^(GET|POST|PUT|PATCH|DELETE)\s+/, '').replace(/^\/api/, ''),
 );
 
-const actionDescription = computed(() => {
-  const method = props.log.action.split(' ')[0] ?? '';
-  const path = props.log.action.slice(method.length).trim().toLowerCase();
+const actionDescription = computed(() => describeAuditAction(props.log.action));
 
-  if (path.includes('/login')) return 'Inicio de sesión';
-  if (path.includes('/logout')) return 'Cierre de sesión';
-  if (path.includes('/refresh')) return 'Sesión renovada';
-  if (path.includes('/forgot-password') || path.includes('/request-password-reset'))
-    return 'Recuperación de contraseña solicitada';
-  if (path.includes('/reset-password')) return 'Contraseña restablecida';
-  if (path.includes('/change-temporary-password')) return 'Contraseña temporal cambiada';
-  if (path.includes('/change-password')) return 'Contraseña cambiada';
-  if (path.includes('/verify-email') || path.includes('/email/verify')) return 'Correo verificado';
-  if (path.includes('/register')) return 'Cuenta registrada';
-  if (path.includes('/profile'))
-    return method === 'GET' ? 'Perfil consultado' : 'Perfil actualizado';
-
-  const entity =
-    /\/members|\/users/.test(path) ? 'member'
-    : /\/branches/.test(path) ? 'branch'
-    : /\/roles/.test(path) ? 'role'
-    : /\/permissions/.test(path) ? 'permission'
-    : /\/companies/.test(path) ? 'company'
-    : null;
-
-  if (!entity) return methodLabel.value;
-
-  const labels: Record<string, Record<string, string>> = {
-    member: { POST: 'Miembro agregado', PUT: 'Miembro actualizado', PATCH: 'Miembro actualizado', DELETE: 'Miembro eliminado', GET: 'Miembros consultados' },
-    branch: { POST: 'Sede creada', PUT: 'Sede actualizada', PATCH: 'Sede actualizada', DELETE: 'Sede eliminada', GET: 'Sedes consultadas' },
-    role: { POST: 'Rol creado', PUT: 'Rol actualizado', PATCH: 'Rol actualizado', DELETE: 'Rol eliminado', GET: 'Roles consultados' },
-    permission: { POST: 'Permiso actualizado', PUT: 'Permiso actualizado', PATCH: 'Permiso actualizado', DELETE: 'Permiso eliminado', GET: 'Permisos consultados' },
-    company: { POST: 'Empresa creada', PUT: 'Empresa actualizada', PATCH: 'Empresa actualizada', DELETE: 'Empresa eliminada', GET: 'Empresa consultada' },
-  };
-  return labels[entity]?.[method] ?? methodLabel.value;
-});
-
-const actionVariant = computed((): BadgeVariant => {
-  const m = methodLabel.value;
-  if (m === 'POST') return 'success';
-  if (m === 'PUT' || m === 'PATCH') return 'info';
-  if (m === 'DELETE') return 'danger';
-  return 'neutral';
-});
+const actionVariant = computed((): BadgeVariant => auditActionVariant(props.log.action));
 
 const actionDotClass = computed(() => {
   const m = methodLabel.value;

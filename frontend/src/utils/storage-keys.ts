@@ -15,6 +15,8 @@ export const STORAGE_KEYS = {
   refreshToken: 'kaleo_refresh_token',
   sidebarPinned: 'kaleo:sidebar-pinned',
   tableColumns: (tableId: string) => `kaleo:table-columns:${tableId}`,
+  /** "Primeros pasos" del Panel ocultado por el usuario, por empresa. */
+  gettingStartedHidden: (companyId: string) => `kaleo:getting-started-hidden:${companyId}`,
 } as const;
 
 /**

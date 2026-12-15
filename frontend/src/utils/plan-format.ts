@@ -2,7 +2,14 @@
  * Textos legibles para planes, límites y suscripciones. Lo usan el catálogo
  * de planes, la pantalla de módulos de la empresa y Ajustes → Plan y uso.
  */
-import type { BillingPeriod, LimitKind, PlanLimitInput, PlanRecord } from '@saas/shared';
+import type {
+  BillingPeriod,
+  EntitlementLimit,
+  EntitlementsSnapshot,
+  LimitKind,
+  PlanLimitInput,
+  PlanRecord,
+} from '@saas/shared';
 import type { BadgeVariant } from '@/types/ui';
 
 export type SubscriptionStatus = 'trialing' | 'active' | 'past_due' | 'canceled' | 'expired';
@@ -140,4 +147,68 @@ export function planCodeFromName(name: string): string {
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^[^a-z]+|_+$/g, '')
     .slice(0, 50);
+}
+
+export type UsageState = 'ok' | 'warn' | 'full';
+
+export interface UsageRow {
+  key: string;
+  module: string;
+  feature: string;
+  period: string;
+  valueText: string;
+  /** null = ilimitado. */
+  percent: number | null;
+  state: UsageState;
+}
+
+const PERIOD_LABELS: Record<string, string> = {
+  month: 'se reinicia cada mes',
+  year: 'se reinicia cada año',
+  none: 'total',
+};
+
+/**
+ * Uso frente a límites del plan (con los overrides de la empresa aplicados),
+ * listo para mostrar con barras. Ordenado del más cercano al tope al más lejano.
+ */
+export function buildUsageRows(
+  snapshot: Pick<EntitlementsSnapshot, 'limits' | 'overrides' | 'usage'> | null | undefined,
+  moduleName: (code: string) => string,
+): UsageRow[] {
+  if (!snapshot) return [];
+  const limits = new Map<string, EntitlementLimit>();
+  for (const limit of [...snapshot.limits, ...snapshot.overrides]) {
+    limits.set(`${limit.moduleCode}:${limit.featureCode}`, limit);
+  }
+
+  return [...limits.values()]
+    .map((limit) => {
+      const used =
+        snapshot.usage.find(
+          (item) => item.moduleCode === limit.moduleCode && item.featureCode === limit.featureCode,
+        )?.used ?? 0;
+      const max = limit.limitValue;
+      const percent = max === null ? null : max === 0 ? 100 : Math.round((used / max) * 100);
+      const state: UsageState =
+        percent === null ? 'ok' : percent >= 100 ? 'full' : percent >= 80 ? 'warn' : 'ok';
+      return {
+        key: `${limit.moduleCode}:${limit.featureCode}`,
+        module: moduleName(limit.moduleCode),
+        feature: featureLabel(limit.featureCode),
+        period: PERIOD_LABELS[limit.period] ?? limit.period,
+        valueText: max === null ? `${used} · Ilimitado` : `${used} de ${max}`,
+        percent,
+        state,
+      };
+    })
+    .sort((a, b) => (b.percent ?? -1) - (a.percent ?? -1));
+}
+
+/** Días que faltan hasta una fecha (0 si ya pasó; null si no hay fecha). */
+export function daysUntil(value: string | null | undefined, now: Date = new Date()): number | null {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return Math.max(0, Math.ceil((date.getTime() - now.getTime()) / 86_400_000));
 }

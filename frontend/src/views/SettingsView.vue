@@ -426,7 +426,7 @@ import { useAuthStore } from '@/stores/auth.store';
 import { companyService } from '@/services/company.service';
 import { entitlementService } from '@/services/entitlement.service';
 import { companySettingsService } from '@/services/company-settings.service';
-import type { CompanySettings, EntitlementLimit, EntitlementsSnapshot } from '@saas/shared';
+import type { CompanySettings, EntitlementsSnapshot } from '@saas/shared';
 import { useModal } from '@/composables/useModal';
 import { useAsyncData } from '@/composables/useAsyncData';
 import type { CompanyDetail } from '@/types/company';
@@ -453,7 +453,8 @@ import type { UiTabItem } from '@/types/ui';
 import { IconBuilding, IconEdit, IconPackage, IconWorld } from '@tabler/icons-vue';
 import { useModulesStore } from '@/stores/modules.store';
 import { CURRENCY_OPTIONS, LOCALE_OPTIONS, regionalPreview } from '@/utils/regional';
-import { featureLabel, subscriptionStatus } from '@/utils/plan-format';
+import { buildUsageRows, subscriptionStatus } from '@/utils/plan-format';
+import { COMPANY_PROFILE_FIELDS, missingCompanyFields } from '@/utils/company-profile';
 import { useToast } from '@/composables/useToast';
 import { useCompanyPath } from '@/composables/useCompanyPath';
 import { useDirtyForm } from '@/composables/useDirtyForm';
@@ -621,25 +622,9 @@ const fullAddress = computed(() => {
     .join(', ');
 });
 
-/** Datos que conviene tener para documentos y reportes. */
-const PROFILE_FIELDS: { key: keyof CompanyDetail; label: string }[] = [
-  { key: 'tax_id', label: 'NIT' },
-  { key: 'logo_url', label: 'logo' },
-  { key: 'phone', label: 'teléfono' },
-  { key: 'email', label: 'email' },
-  { key: 'address', label: 'dirección' },
-  { key: 'city', label: 'ciudad' },
-  { key: 'country', label: 'país' },
-  { key: 'timezone', label: 'zona horaria' },
-];
-
-const missingFields = computed(() =>
-  company.value
-    ? PROFILE_FIELDS.filter((field) => !String(company.value?.[field.key] ?? '').trim())
-    : [],
-);
+const missingFields = computed(() => missingCompanyFields(company.value));
 const completionPercent = computed(() =>
-  Math.round(((PROFILE_FIELDS.length - missingFields.value.length) / PROFILE_FIELDS.length) * 100),
+  Math.round(((COMPANY_PROFILE_FIELDS.length - missingFields.value.length) / COMPANY_PROFILE_FIELDS.length) * 100),
 );
 
 const planStatus = computed(() => subscriptionStatus(entitlements.value?.plan?.status));
@@ -672,49 +657,7 @@ const includedModules = computed(() =>
     .sort((a, b) => a.name.localeCompare(b.name, 'es')),
 );
 
-const PERIOD_LABELS: Record<string, string> = {
-  month: 'se reinicia cada mes',
-  year: 'se reinicia cada año',
-  none: 'total',
-};
-
-const limitRows = computed(() =>
-  effectiveLimits.value.map((limit) => {
-    const used = usageFor(limit);
-    const max = limit.limitValue;
-    const percent = max === null ? null : max === 0 ? 100 : Math.round((used / max) * 100);
-    const state = percent === null ? 'ok' : percent >= 100 ? 'full' : percent >= 80 ? 'warn' : 'ok';
-    return {
-      key: `${limit.moduleCode}:${limit.featureCode}`,
-      module: moduleName(limit.moduleCode),
-      feature: featureLabel(limit.featureCode),
-      period: PERIOD_LABELS[limit.period] ?? limit.period,
-      valueText: max === null ? `${used} · Ilimitado` : `${used} de ${max}`,
-      percent,
-      state,
-    };
-  }),
-);
-
-const effectiveLimits = computed<EntitlementLimit[]>(() => {
-  const map = new Map<string, EntitlementLimit>();
-  for (const limit of entitlements.value?.limits ?? []) {
-    map.set(`${limit.moduleCode}:${limit.featureCode}`, limit);
-  }
-  for (const override of entitlements.value?.overrides ?? []) {
-    map.set(`${override.moduleCode}:${override.featureCode}`, override);
-  }
-  return [...map.values()];
-});
-
-function usageFor(limit: EntitlementLimit): number {
-  return (
-    entitlements.value?.usage.find(
-      (item) =>
-        item.moduleCode === limit.moduleCode && item.featureCode === limit.featureCode,
-    )?.used ?? 0
-  );
-}
+const limitRows = computed(() => buildUsageRows(entitlements.value, moduleName));
 
 const logoBroken = ref(false);
 
