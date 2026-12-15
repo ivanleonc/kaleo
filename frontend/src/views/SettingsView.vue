@@ -3,7 +3,7 @@
     <div class="settings-container">
       <UiPageHeader
         title="Configuración de la Empresa"
-        subtitle="Administra la información general y fiscal de tu organización."
+        subtitle="Datos de la organización, preferencias regionales y uso del plan."
       >
         <template #actions>
           <UiButton
@@ -14,13 +14,35 @@
           >
             Módulos
           </UiButton>
-          <UiButton v-permission="Permissions.COMPANY.UPDATE" @click="openEditModal" width="auto">
-            <IconEdit :size="16" /> Editar Empresa
+          <UiButton
+            v-if="activeTab === 'general'"
+            v-permission="Permissions.COMPANY.UPDATE"
+            width="auto"
+            :disabled="!company"
+            @click="openEditModal"
+          >
+            <IconEdit :size="16" /> Editar empresa
           </UiButton>
         </template>
       </UiPageHeader>
 
-      <UiCard v-if="isLoadingDetail" aria-hidden="true">
+      <UiTabs
+        v-model="activeTab"
+        :tabs="settingsTabs"
+        group-label="Secciones de ajustes"
+        panel-id-prefix="settings"
+        scrollable
+      />
+
+      <!-- GENERAL -->
+      <section
+        v-show="activeTab === 'general'"
+        id="settings-panel-general"
+        role="tabpanel"
+        aria-labelledby="settings-tab-general"
+        class="settings-panel"
+      >
+        <UiCard v-if="isLoadingDetail" aria-hidden="true">
           <template #header>
             <div class="company-hero">
               <UiSkeleton variant="avatar" width="48px" height="48px" radius="var(--radius-lg)" />
@@ -38,137 +60,266 @@
           </UiDetailGrid>
         </UiCard>
 
-      <UiErrorState
-        v-else-if="detailError"
-        title="No pudimos cargar la empresa"
-        :description="detailError"
-        @retry="loadCompanyData"
-      />
+        <UiErrorState
+          v-else-if="detailError"
+          title="No pudimos cargar la empresa"
+          :description="detailError"
+          @retry="loadCompanyData"
+        />
 
-      <UiEmptyState
-        v-else-if="!company"
-        title="Sin empresa cargada"
-        description="No se pudo obtener la información de la empresa."
-      />
+        <UiEmptyState
+          v-else-if="!company"
+          title="Sin empresa cargada"
+          description="No se pudo obtener la información de la empresa."
+        />
 
-      <template v-else-if="company">
+        <template v-else>
+          <UiCard v-if="missingFields.length > 0" class="completion-card">
+            <div class="completion">
+              <div class="completion-copy">
+                <strong>Perfil de la empresa {{ completionPercent }}% completo</strong>
+                <span>
+                  Falta: {{ missingFields.map((field) => field.label).join(', ') }}. Estos datos
+                  aparecen en documentos, reportes y correos.
+                </span>
+                <div
+                  class="completion-bar"
+                  role="progressbar"
+                  :aria-valuenow="completionPercent"
+                  aria-valuemin="0"
+                  aria-valuemax="100"
+                  aria-label="Perfil de la empresa completado"
+                >
+                  <span :style="{ width: `${completionPercent}%` }" />
+                </div>
+              </div>
+              <UiButton
+                v-permission="Permissions.COMPANY.UPDATE"
+                variant="outline"
+                size="sm"
+                width="auto"
+                @click="openEditModal"
+              >
+                Completar datos
+              </UiButton>
+            </div>
+          </UiCard>
+
+          <UiCard>
+            <template #header>
+              <div class="company-hero">
+                <UiAvatar :src="company.logo_url" :name="company.name" size="lg" loading="eager" />
+                <div>
+                  <h3 class="card-title">{{ company.name }}</h3>
+                  <p v-if="company.slug" class="card-description">/companies/{{ company.slug }}</p>
+                </div>
+              </div>
+            </template>
+
+            <div class="detail-sections">
+              <div>
+                <h4 class="detail-title">Identificación</h4>
+                <UiDetailGrid>
+                  <UiInfoRow label="Razón social">{{ company.name }}</UiInfoRow>
+                  <UiInfoRow label="NIT / Tax ID">{{ company.tax_id || 'No configurado' }}</UiInfoRow>
+                </UiDetailGrid>
+              </div>
+              <div>
+                <h4 class="detail-title">Contacto</h4>
+                <UiDetailGrid>
+                  <UiInfoRow label="Teléfono">{{ company.phone || 'No configurado' }}</UiInfoRow>
+                  <UiInfoRow label="Email">{{ company.email || 'No configurado' }}</UiInfoRow>
+                </UiDetailGrid>
+              </div>
+              <div>
+                <h4 class="detail-title">Ubicación</h4>
+                <UiDetailGrid>
+                  <UiInfoRow label="Dirección">{{ fullAddress || 'No configurada' }}</UiInfoRow>
+                  <UiInfoRow label="Código postal">{{ company.postal_code || 'No configurado' }}</UiInfoRow>
+                  <UiInfoRow label="Zona horaria">{{ company.timezone || 'No configurada' }}</UiInfoRow>
+                </UiDetailGrid>
+              </div>
+            </div>
+          </UiCard>
+        </template>
+      </section>
+
+      <!-- PREFERENCIAS REGIONALES -->
+      <section
+        v-show="activeTab === 'regional'"
+        id="settings-panel-regional"
+        role="tabpanel"
+        aria-labelledby="settings-tab-regional"
+        class="settings-panel"
+      >
         <UiCard>
           <template #header>
-            <div class="company-hero">
-              <UiAvatar :src="company.logo_url" :name="company.name" size="lg" loading="eager" />
-              <div>
-                <h3 class="card-title">{{ company.name }}</h3>
-                <p v-if="company.slug" class="card-description">{{ company.slug }}</p>
-              </div>
+            <div>
+              <h3 class="card-title">Moneda e idioma</h3>
+              <p class="card-description">
+                Se usan en reportes, documentos y montos de la empresa. Cada persona puede ajustar su
+                idioma y zona horaria en Mi cuenta.
+              </p>
             </div>
           </template>
 
-          <UiDetailGrid>
-              <UiInfoRow label="Tax ID / NIT / RFC">{{ company.tax_id || 'No configurado' }}</UiInfoRow>
-              <UiInfoRow label="Teléfono">{{ company.phone || 'No configurado' }}</UiInfoRow>
-              <UiInfoRow label="Email">{{ company.email || 'No configurado' }}</UiInfoRow>
-              <UiInfoRow label="Dirección">{{ fullAddress || 'No configurada' }}</UiInfoRow>
-              <UiInfoRow label="Zona horaria">{{ company.timezone || 'No configurada' }}</UiInfoRow>
-            </UiDetailGrid>
+          <UiAlert v-if="settingsError || settingsSaveError" type="error">
+            {{ settingsSaveError || settingsError }}
+          </UiAlert>
+
+          <div v-if="isLoadingSettings" class="plan-skeleton" aria-hidden="true">
+            <UiSkeleton variant="text" width="100%" />
+            <UiSkeleton variant="text" width="80%" />
+          </div>
+
+          <template v-else>
+            <div class="form-grid">
+              <UiSelect
+                v-model="regionalForm.currencyCode"
+                label="Moneda"
+                :options="CURRENCY_OPTIONS"
+                :clearable="false"
+                :disabled="!canEditCompany"
+              />
+              <UiSelect
+                v-model="regionalForm.locale"
+                label="Idioma y formato"
+                :options="LOCALE_OPTIONS"
+                :clearable="false"
+                :disabled="!canEditCompany"
+              />
+            </div>
+
+            <dl class="regional-preview" aria-label="Vista previa de formato">
+              <div>
+                <dt>Monto</dt>
+                <dd>{{ preview.money }}</dd>
+              </div>
+              <div>
+                <dt>Número</dt>
+                <dd>{{ preview.number }}</dd>
+              </div>
+              <div>
+                <dt>Fecha</dt>
+                <dd>{{ preview.date }}</dd>
+              </div>
+            </dl>
+
+            <div v-if="canEditCompany" class="regional-actions">
+              <UiButton
+                variant="ghost"
+                width="auto"
+                :disabled="!isRegionalDirty || isSavingSettings"
+                @click="resetRegionalForm"
+              >
+                Descartar
+              </UiButton>
+              <UiButton
+                width="auto"
+                :loading="isSavingSettings"
+                :disabled="!isRegionalDirty"
+                @click="saveRegionalSettings"
+              >
+                Guardar preferencias
+              </UiButton>
+            </div>
+          </template>
         </UiCard>
-      </template>
+      </section>
 
-      <UiCard v-if="isLoadingEntitlements" aria-hidden="true">
-        <template #header>
-          <UiSkeleton variant="title" width="180px" />
-        </template>
-        <div class="plan-skeleton">
-          <UiSkeleton variant="text" width="100%" />
-          <UiSkeleton variant="text" width="80%" />
-        </div>
-      </UiCard>
-
-      <UiAlert v-else-if="entitlementsError" type="error">
-        {{ entitlementsError }}
-      </UiAlert>
-
-      <UiCard v-else-if="entitlements" class="plan-card">
-        <template #header>
-          <div>
-            <h3 class="card-title">Plan y límites</h3>
-            <p class="card-description">
-              Uso del plan actual para esta empresa.
-            </p>
+      <!-- PLAN Y USO -->
+      <section
+        v-show="activeTab === 'plan'"
+        id="settings-panel-plan"
+        role="tabpanel"
+        aria-labelledby="settings-tab-plan"
+        class="settings-panel"
+      >
+        <UiCard v-if="isLoadingEntitlements" aria-hidden="true">
+          <template #header>
+            <UiSkeleton variant="title" width="180px" />
+          </template>
+          <div class="plan-skeleton">
+            <UiSkeleton variant="text" width="100%" />
+            <UiSkeleton variant="text" width="80%" />
           </div>
-        </template>
+        </UiCard>
 
-        <UiDetailGrid>
-          <UiInfoRow label="Plan">{{ entitlements.plan?.name || 'Sin plan' }}</UiInfoRow>
-          <UiInfoRow label="Código">{{ entitlements.plan?.code || '—' }}</UiInfoRow>
-          <UiInfoRow label="Estado">{{ entitlements.plan?.status || '—' }}</UiInfoRow>
-          <UiInfoRow label="Módulos incluidos">{{ entitlements.modules.length }}</UiInfoRow>
-        </UiDetailGrid>
-
-        <div class="plan-limits">
-          <h4 class="plan-limits-title">Límites</h4>
-          <p v-if="effectiveLimits.length === 0" class="plan-limits-empty">
-            Este plan no tiene límites configurados.
-          </p>
-          <ul v-else class="plan-limits-list">
-            <li v-for="limit in effectiveLimits" :key="`${limit.moduleCode}:${limit.featureCode}`">
-              <span class="plan-limit-name">
-                {{ limit.moduleCode }} · {{ limit.featureCode }}
-              </span>
-              <UiBadge size="sm" :variant="limit.limitValue === null ? 'neutral' : 'info'">
-                {{ formatLimit(limit) }}
-              </UiBadge>
-            </li>
-          </ul>
-        </div>
-      </UiCard>
-
-      <UiCard class="regional-card">
-        <template #header>
-          <div>
-            <h3 class="card-title">Preferencias regionales</h3>
-            <p class="card-description">
-              Moneda e idioma que usará la empresa en reportes y documentos.
-            </p>
-          </div>
-        </template>
-
-        <UiAlert v-if="settingsError || settingsSaveError" type="error">
-          {{ settingsSaveError || settingsError }}
+        <UiAlert v-else-if="entitlementsError" type="error">
+          {{ entitlementsError }}
         </UiAlert>
 
-        <div v-if="isLoadingSettings" class="plan-skeleton" aria-hidden="true">
-          <UiSkeleton variant="text" width="100%" />
-          <UiSkeleton variant="text" width="80%" />
-        </div>
+        <template v-else-if="entitlements">
+          <UiAlert v-if="entitlements.readOnly" type="warning">
+            La empresa está en modo solo lectura: se pueden consultar los datos, pero no crear ni
+            editar. Revisa el estado del plan.
+          </UiAlert>
 
-        <template v-else>
-          <div class="form-grid">
-            <UiSelect
-              v-model="regionalForm.currencyCode"
-              label="Moneda"
-              :options="currencyOptions"
-              :clearable="false"
-            />
-            <UiSelect
-              v-model="regionalForm.locale"
-              label="Idioma / locale"
-              :options="localeOptions"
-              :clearable="false"
-            />
-          </div>
+          <UiCard>
+            <template #header>
+              <div class="card-header-row">
+                <div>
+                  <h3 class="card-title">{{ entitlements.plan?.name || 'Sin plan asignado' }}</h3>
+                  <p class="card-description">{{ planPeriodText }}</p>
+                </div>
+                <UiBadge v-if="entitlements.plan" :variant="planStatus.variant">
+                  {{ planStatus.label }}
+                </UiBadge>
+              </div>
+            </template>
 
-          <div class="regional-actions">
-            <UiButton
-              v-permission="Permissions.COMPANY.UPDATE"
-              width="auto"
-              :loading="isSavingSettings"
-              @click="saveRegionalSettings"
-            >
-              Guardar preferencias
-            </UiButton>
-          </div>
+            <h4 class="detail-title">Módulos incluidos ({{ includedModules.length }})</h4>
+            <ul v-if="includedModules.length" class="module-chips">
+              <li v-for="module in includedModules" :key="module.code">{{ module.name }}</li>
+            </ul>
+            <p v-else class="plan-limits-empty">El plan no incluye módulos adicionales.</p>
+            <p class="plan-footnote">
+              Los módulos básicos (equipo, roles, sedes, auditoría…) siempre están disponibles.
+              <template v-if="authStore.isSuperAdmin">
+                Para cambiar el plan o los módulos usa
+                <router-link :to="companyPath('/modules')">Módulos</router-link>.
+              </template>
+              <template v-else>Para cambiar de plan, contacta a soporte.</template>
+            </p>
+          </UiCard>
+
+          <UiCard>
+            <template #header>
+              <div>
+                <h3 class="card-title">Uso y límites</h3>
+                <p class="card-description">Cuánto ha usado la empresa de lo que incluye su plan.</p>
+              </div>
+            </template>
+
+            <p v-if="limitRows.length === 0" class="plan-limits-empty">
+              Este plan no tiene límites: el uso es ilimitado.
+            </p>
+            <ul v-else class="usage-list">
+              <li v-for="row in limitRows" :key="row.key" class="usage-row">
+                <div class="usage-head">
+                  <span class="usage-name">
+                    <strong>{{ row.feature }}</strong>
+                    <span>{{ row.module }} · {{ row.period }}</span>
+                  </span>
+                  <span class="usage-value" :class="`usage-${row.state}`">{{ row.valueText }}</span>
+                </div>
+                <div
+                  v-if="row.percent !== null"
+                  class="usage-bar"
+                  :class="`usage-${row.state}`"
+                  role="progressbar"
+                  :aria-valuenow="row.percent"
+                  aria-valuemin="0"
+                  aria-valuemax="100"
+                  :aria-label="`${row.feature} de ${row.module}`"
+                >
+                  <span :style="{ width: `${Math.min(row.percent, 100)}%` }" />
+                </div>
+              </li>
+            </ul>
+          </UiCard>
         </template>
-      </UiCard>
+      </section>
 
       <!-- Edit Modal — footer generado automáticamente por UiFormModal -->
       <UiFormModal
@@ -297,7 +448,11 @@ import UiEmptyState from '@/components/ui/UiEmptyState.vue';
 import UiDetailGrid from '@/components/ui/UiDetailGrid.vue';
 import UiInfoRow from '@/components/ui/UiInfoRow.vue';
 import UiBadge from '@/components/ui/UiBadge.vue';
-import { IconEdit } from '@tabler/icons-vue';
+import UiTabs from '@/components/ui/UiTabs.vue';
+import type { BadgeVariant, UiTabItem } from '@/types/ui';
+import { IconBuilding, IconEdit, IconPackage, IconWorld } from '@tabler/icons-vue';
+import { useModulesStore } from '@/stores/modules.store';
+import { CURRENCY_OPTIONS, LOCALE_OPTIONS, regionalPreview } from '@/utils/regional';
 import { useToast } from '@/composables/useToast';
 import { useCompanyPath } from '@/composables/useCompanyPath';
 import { useDirtyForm } from '@/composables/useDirtyForm';
@@ -315,6 +470,33 @@ const { companyId, companyPath } = useCompanyPath();
 function goToModules() {
   router.push(companyPath('/modules'));
 }
+
+const modulesStore = useModulesStore();
+const canEditCompany = computed(() => authStore.hasPermission(Permissions.COMPANY.UPDATE));
+
+// --- TABS (sincronizadas con ?tab=) ---
+type SettingsTab = 'general' | 'regional' | 'plan';
+const TAB_VALUES: SettingsTab[] = ['general', 'regional', 'plan'];
+const tabFromQuery = (value: unknown): SettingsTab =>
+  TAB_VALUES.includes(value as SettingsTab) ? (value as SettingsTab) : 'general';
+
+const activeTab = ref<SettingsTab>(tabFromQuery(route.query.tab));
+const settingsTabs: UiTabItem[] = [
+  { value: 'general', label: 'General', icon: IconBuilding },
+  { value: 'regional', label: 'Regional', icon: IconWorld },
+  { value: 'plan', label: 'Plan y uso', icon: IconPackage },
+];
+
+watch(activeTab, (tab) => {
+  if (route.query.tab === tab || (tab === 'general' && !route.query.tab)) return;
+  void router.replace({ query: { ...route.query, tab: tab === 'general' ? undefined : tab } });
+});
+watch(
+  () => route.query.tab,
+  (tab) => {
+    activeTab.value = tabFromQuery(tab);
+  },
+);
 
 // useModal en lugar de ref(false) — patrón consistente con Members/Branches
 const editModal = useModal();
@@ -381,32 +563,24 @@ watch(
   companySettings,
   (value) => {
     if (!value) return;
-    regionalForm.currencyCode = value.currencyCode;
-    regionalForm.locale = value.locale;
+    savedRegional.value = { currencyCode: value.currencyCode, locale: value.locale };
+    resetRegionalForm();
   },
   { immediate: true },
 );
 
-const currencyOptions = [
-  { label: 'COP — Peso colombiano', value: 'COP' },
-  { label: 'USD — Dólar estadounidense', value: 'USD' },
-  { label: 'EUR — Euro', value: 'EUR' },
-  { label: 'MXN — Peso mexicano', value: 'MXN' },
-  { label: 'CLP — Peso chileno', value: 'CLP' },
-  { label: 'PEN — Sol peruano', value: 'PEN' },
-  { label: 'ARS — Peso argentino', value: 'ARS' },
-  { label: 'BRL — Real brasileño', value: 'BRL' },
-];
+const savedRegional = ref({ currencyCode: 'COP', locale: 'es-CO' });
+const isRegionalDirty = computed(
+  () =>
+    regionalForm.currencyCode !== savedRegional.value.currencyCode ||
+    regionalForm.locale !== savedRegional.value.locale,
+);
+const preview = computed(() => regionalPreview(regionalForm.locale, regionalForm.currencyCode));
 
-const localeOptions = [
-  { label: 'Español (Colombia) — es-CO', value: 'es-CO' },
-  { label: 'Español (México) — es-MX', value: 'es-MX' },
-  { label: 'Español (Chile) — es-CL', value: 'es-CL' },
-  { label: 'Español (Perú) — es-PE', value: 'es-PE' },
-  { label: 'Español (Argentina) — es-AR', value: 'es-AR' },
-  { label: 'English (US) — en-US', value: 'en-US' },
-  { label: 'Português (Brasil) — pt-BR', value: 'pt-BR' },
-];
+function resetRegionalForm() {
+  regionalForm.currencyCode = savedRegional.value.currencyCode;
+  regionalForm.locale = savedRegional.value.locale;
+}
 
 async function saveRegionalSettings() {
   isSavingSettings.value = true;
@@ -446,6 +620,113 @@ const fullAddress = computed(() => {
     .join(', ');
 });
 
+/** Datos que conviene tener para documentos y reportes. */
+const PROFILE_FIELDS: { key: keyof CompanyDetail; label: string }[] = [
+  { key: 'tax_id', label: 'NIT' },
+  { key: 'logo_url', label: 'logo' },
+  { key: 'phone', label: 'teléfono' },
+  { key: 'email', label: 'email' },
+  { key: 'address', label: 'dirección' },
+  { key: 'city', label: 'ciudad' },
+  { key: 'country', label: 'país' },
+  { key: 'timezone', label: 'zona horaria' },
+];
+
+const missingFields = computed(() =>
+  company.value
+    ? PROFILE_FIELDS.filter((field) => !String(company.value?.[field.key] ?? '').trim())
+    : [],
+);
+const completionPercent = computed(() =>
+  Math.round(((PROFILE_FIELDS.length - missingFields.value.length) / PROFILE_FIELDS.length) * 100),
+);
+
+const PLAN_STATUS: Record<string, { label: string; variant: BadgeVariant }> = {
+  active: { label: 'Activo', variant: 'success' },
+  trialing: { label: 'En prueba', variant: 'info' },
+  past_due: { label: 'Pago pendiente', variant: 'warning' },
+  canceled: { label: 'Cancelado', variant: 'danger' },
+  expired: { label: 'Vencido', variant: 'danger' },
+};
+const planStatus = computed(
+  () =>
+    PLAN_STATUS[entitlements.value?.plan?.status ?? ''] ?? {
+      label: entitlements.value?.plan?.status ?? '—',
+      variant: 'neutral' as BadgeVariant,
+    },
+);
+
+function longDate(value: string | null | undefined): string {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat('es-CO', { dateStyle: 'long' }).format(date);
+}
+
+const planPeriodText = computed(() => {
+  const plan = entitlements.value?.plan;
+  if (!plan) return 'La empresa no tiene un plan activo.';
+  if (plan.status === 'trialing' && entitlements.value?.trialEndsAt) {
+    return `Prueba hasta el ${longDate(entitlements.value.trialEndsAt)}`;
+  }
+  if (plan.currentPeriodEnd) return `Periodo actual hasta el ${longDate(plan.currentPeriodEnd)}`;
+  return `Desde el ${longDate(plan.currentPeriodStart)}`;
+});
+
+function moduleName(code: string): string {
+  return modulesStore.modules.find((module) => module.code === code)?.name ?? code;
+}
+
+const includedModules = computed(() =>
+  (entitlements.value?.modules ?? [])
+    .filter((code) => !code.startsWith('core.'))
+    .map((code) => ({ code, name: moduleName(code) }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'es')),
+);
+
+const FEATURE_LABELS: Record<string, string> = {
+  create: 'Registros creados',
+  seats: 'Usuarios',
+  users: 'Usuarios',
+  members: 'Miembros',
+  projects: 'Proyectos',
+  documents: 'Documentos',
+  storage_mb: 'Almacenamiento (MB)',
+  messages: 'Mensajes',
+  ai_messages: 'Mensajes de IA',
+  branches: 'Sedes',
+};
+
+function featureLabel(code: string): string {
+  if (FEATURE_LABELS[code]) return FEATURE_LABELS[code];
+  const text = code.replace(/[._]/g, ' ');
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+const PERIOD_LABELS: Record<string, string> = {
+  month: 'se reinicia cada mes',
+  year: 'se reinicia cada año',
+  none: 'total',
+};
+
+const limitRows = computed(() =>
+  effectiveLimits.value.map((limit) => {
+    const used = usageFor(limit);
+    const max = limit.limitValue;
+    const percent = max === null ? null : max === 0 ? 100 : Math.round((used / max) * 100);
+    const state = percent === null ? 'ok' : percent >= 100 ? 'full' : percent >= 80 ? 'warn' : 'ok';
+    return {
+      key: `${limit.moduleCode}:${limit.featureCode}`,
+      module: moduleName(limit.moduleCode),
+      feature: featureLabel(limit.featureCode),
+      period: PERIOD_LABELS[limit.period] ?? limit.period,
+      valueText: max === null ? `${used} · Ilimitado` : `${used} de ${max}`,
+      percent,
+      state,
+    };
+  }),
+);
+
 const effectiveLimits = computed<EntitlementLimit[]>(() => {
   const map = new Map<string, EntitlementLimit>();
   for (const limit of entitlements.value?.limits ?? []) {
@@ -464,13 +745,6 @@ function usageFor(limit: EntitlementLimit): number {
         item.moduleCode === limit.moduleCode && item.featureCode === limit.featureCode,
     )?.used ?? 0
   );
-}
-
-function formatLimit(limit: EntitlementLimit): string {
-  if (limit.limitValue === null) return 'Ilimitado';
-  const period =
-    limit.period === 'month' ? 'este mes' : limit.period === 'year' ? 'este año' : 'total';
-  return `${usageFor(limit)} / ${limit.limitValue} (${period})`;
 }
 
 const logoBroken = ref(false);
@@ -566,7 +840,185 @@ const handleSubmit = async () => {
 .settings-container {
   display: flex;
   flex-direction: column;
-  gap: var(--space-8);
+  gap: var(--space-5);
+  max-width: 960px;
+}
+
+.settings-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.card-header-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.detail-sections {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.detail-title {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+/* Completitud del perfil */
+.completion {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.completion-copy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  flex: 1;
+  min-width: 0;
+}
+
+.completion-copy strong {
+  font-size: var(--text-sm);
+  color: var(--text-main);
+}
+
+.completion-copy > span {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.completion-bar,
+.usage-bar {
+  height: 6px;
+  margin-top: var(--space-1);
+  border-radius: 999px;
+  background: var(--bg-app);
+  overflow: hidden;
+}
+
+.completion-bar span,
+.usage-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--primary);
+  transition: width 0.3s ease;
+}
+
+/* Preferencias regionales */
+.regional-preview {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--space-3);
+  margin: var(--space-4) 0 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+}
+
+.regional-preview dt {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.regional-preview dd {
+  margin: 2px 0 0;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text-main);
+}
+
+/* Plan */
+.module-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.module-chips li {
+  padding: 2px var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: var(--text-sm);
+  color: var(--text-main);
+}
+
+.plan-footnote {
+  margin: var(--space-4) 0 0;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.plan-footnote a {
+  color: var(--primary);
+}
+
+.usage-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.usage-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.usage-name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.usage-name strong {
+  font-size: var(--text-sm);
+  color: var(--text-main);
+}
+
+.usage-name span {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.usage-value {
+  flex-shrink: 0;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-main);
+}
+
+.usage-value.usage-warn {
+  color: var(--color-warning-text, var(--color-warning));
+}
+
+.usage-value.usage-full {
+  color: var(--color-danger-text);
+}
+
+.usage-bar.usage-warn span {
+  background: var(--color-warning);
+}
+
+.usage-bar.usage-full span {
+  background: var(--color-danger);
 }
 
 /* Skeleton de filas en la card de carga */
@@ -640,18 +1092,7 @@ const handleSubmit = async () => {
   gap: var(--space-2);
 }
 
-.plan-limits {
-  margin-top: var(--space-5);
-  padding-top: var(--space-4);
-  border-top: 1px solid var(--border);
-}
 
-.plan-limits-title {
-  margin: 0 0 var(--space-3);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  color: var(--text-main);
-}
 
 .plan-limits-empty {
   margin: 0;
@@ -659,37 +1100,21 @@ const handleSubmit = async () => {
   color: var(--text-muted);
 }
 
-.plan-limits-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
 
-.plan-limits-list li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-2) 0;
-  border-bottom: 1px solid var(--border);
-}
 
-.plan-limits-list li:last-child {
-  border-bottom: none;
-}
 
-.plan-limit-name {
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-}
 
 .regional-actions {
   display: flex;
   justify-content: flex-end;
+  gap: var(--space-2);
   margin-top: var(--space-4);
+}
+
+@media (max-width: 640px) {
+  .completion {
+    flex-direction: column;
+    align-items: stretch;
+  }
 }
 </style>

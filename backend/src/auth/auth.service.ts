@@ -23,6 +23,18 @@ export class AuthService {
     return this.sessionService.refresh(refreshToken, ip, userAgent);
   }
 
+  listSessions(userId: string, currentSessionId?: string) {
+    return this.sessionService.listSessions(userId, currentSessionId);
+  }
+
+  revokeSession(userId: string, sessionId: string, currentSessionId?: string) {
+    return this.sessionService.revokeSession(userId, sessionId, currentSessionId);
+  }
+
+  revokeOtherSessions(userId: string, currentSessionId?: string) {
+    return this.sessionService.revokeOtherSessions(userId, currentSessionId);
+  }
+
   logout(userId: string, accessToken: string, refreshToken?: string) {
     return this.sessionService.logout(userId, accessToken, refreshToken);
   }
@@ -55,8 +67,18 @@ export class AuthService {
     return this.passwordService.changeTemporaryPassword(userId, newPasswordPlain);
   }
 
-  changePassword(userId: string, currentPassword: string, newPasswordPlain: string) {
-    return this.passwordService.changePassword(userId, currentPassword, newPasswordPlain);
+  changePassword(
+    userId: string,
+    currentPassword: string,
+    newPasswordPlain: string,
+    currentSessionId?: string,
+  ) {
+    return this.passwordService.changePassword(
+      userId,
+      currentPassword,
+      newPasswordPlain,
+      currentSessionId,
+    );
   }
 
   requestPasswordReset(email: string) {

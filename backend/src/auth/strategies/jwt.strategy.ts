@@ -39,6 +39,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       roles: payload.roles || [],
       permissions: payload.permissions || [],
       isSuperAdmin: payload.isSuperAdmin === true,
+      sid: payload.sid,
     };
   }
 }

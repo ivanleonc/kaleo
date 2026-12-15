@@ -17,6 +17,15 @@ export interface RefreshTokenMetadata {
   userAgent?: string;
 }
 
+export interface ActiveSessionRow {
+  id: string;
+  ip_address: string | null;
+  user_agent: string | null;
+  last_used_at: Date;
+  created_at: Date;
+  expires_at: Date;
+}
+
 @Injectable()
 export class RefreshTokenRepository {
   constructor(@InjectDataSource('auth') private dataSource: DataSource) {}
@@ -80,6 +89,55 @@ export class RefreshTokenRepository {
       `UPDATE refresh_tokens SET revoked = TRUE WHERE user_id = $1`,
       [userId],
     );
+  }
+
+  /**
+   * Sesiones activas del usuario: una por familia de refresh tokens con al
+   * menos un token vigente. Los datos de dispositivo salen del token más
+   * reciente de la familia.
+   */
+  async listActiveSessions(userId: string): Promise<ActiveSessionRow[]> {
+    return this.dataSource.query(
+      `SELECT DISTINCT ON (family_id)
+              family_id AS id,
+              ip_address,
+              user_agent,
+              COALESCE(last_used_at, created_at) AS last_used_at,
+              (SELECT MIN(f.created_at) FROM refresh_tokens f
+                WHERE f.family_id = t.family_id) AS created_at,
+              expires_at
+         FROM refresh_tokens t
+        WHERE user_id = $1 AND revoked = FALSE AND expires_at > NOW()
+        ORDER BY family_id, created_at DESC`,
+      [userId],
+    );
+  }
+
+  /** Revoca una sesión del usuario. Devuelve cuántos tokens se revocaron. */
+  async revokeFamilyForUser(userId: string, familyId: string): Promise<number> {
+    const rows = await this.dataSource.query(
+      `UPDATE refresh_tokens SET revoked = TRUE
+        WHERE user_id = $1 AND family_id = $2 AND revoked = FALSE
+        RETURNING id`,
+      [userId, familyId],
+    );
+    return Array.isArray(rows) ? rows.length : 0;
+  }
+
+  /** Revoca todas las sesiones del usuario salvo `keepFamilyId`. */
+  async revokeOtherFamilies(userId: string, keepFamilyId: string): Promise<number> {
+    const rows = await this.dataSource.query(
+      `SELECT COUNT(DISTINCT family_id)::int AS sessions
+         FROM refresh_tokens
+        WHERE user_id = $1 AND family_id <> $2 AND revoked = FALSE AND expires_at > NOW()`,
+      [userId, keepFamilyId],
+    );
+    await this.dataSource.query(
+      `UPDATE refresh_tokens SET revoked = TRUE
+        WHERE user_id = $1 AND family_id <> $2 AND revoked = FALSE`,
+      [userId, keepFamilyId],
+    );
+    return rows[0]?.sessions ?? 0;
   }
 
   async cleanup() {

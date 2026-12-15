@@ -1,4 +1,12 @@
-import { Injectable, UnauthorizedException, ForbiddenException, ConflictException, Optional } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  Optional,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
@@ -197,6 +205,7 @@ export class SessionService {
       roles: defaultRoles,
       permissions: defaultPermissions,
       isSuperAdmin: user.is_super_admin === true,
+      sid: storedToken.family_id,
     }, { expiresIn: ACCESS_TOKEN_EXPIRY });
 
     const newRefreshPayload = { sub: user.id, type: 'refresh', jti: randomUUID() };
@@ -286,6 +295,49 @@ export class SessionService {
     }
 
     return { message: 'Sesión cerrada correctamente' };
+  }
+
+  /** Sesiones activas del usuario; `current` marca la del token en uso. */
+  async listSessions(userId: string, currentSessionId?: string) {
+    const rows = await this.refreshTokenRepository.listActiveSessions(userId);
+    return rows
+      .map((row) => ({
+        id: row.id,
+        ipAddress: row.ip_address,
+        userAgent: row.user_agent,
+        lastUsedAt: new Date(row.last_used_at).toISOString(),
+        createdAt: new Date(row.created_at).toISOString(),
+        expiresAt: new Date(row.expires_at).toISOString(),
+        current: Boolean(currentSessionId) && row.id === currentSessionId,
+      }))
+      .sort((a, b) => Number(b.current) - Number(a.current) || b.lastUsedAt.localeCompare(a.lastUsedAt));
+  }
+
+  /**
+   * Cierra otra sesión del usuario. La actual se cierra con logout (así
+   * también se invalida su access token).
+   */
+  async revokeSession(userId: string, sessionId: string, currentSessionId?: string) {
+    if (currentSessionId && sessionId === currentSessionId) {
+      throw new BadRequestException('Para cerrar esta sesión usa "Cerrar sesión".');
+    }
+    const revoked = await this.refreshTokenRepository.revokeFamilyForUser(userId, sessionId);
+    if (revoked === 0) throw new NotFoundException('Sesión no encontrada o ya cerrada');
+    return { message: 'Sesión cerrada' };
+  }
+
+  /** Cierra todas las sesiones del usuario excepto la actual. */
+  async revokeOtherSessions(userId: string, currentSessionId?: string) {
+    if (!currentSessionId) {
+      throw new BadRequestException(
+        'No pudimos identificar tu sesión actual. Vuelve a iniciar sesión e inténtalo de nuevo.',
+      );
+    }
+    const sessions = await this.refreshTokenRepository.revokeOtherFamilies(userId, currentSessionId);
+    return {
+      sessions,
+      message: sessions === 0 ? 'No había otras sesiones abiertas' : `Se cerraron ${sessions} sesiones`,
+    };
   }
 
   async getProfile(userId: string) {
@@ -470,7 +522,12 @@ export class SessionService {
     payload: Record<string, any>,
     metadata: { ipAddress?: string; userAgent?: string } = {},
   ) {
-    const accessToken = this.jwtService.sign(payload, { expiresIn: ACCESS_TOKEN_EXPIRY });
+    // La familia se genera aquí para incluirla como `sid` en el access token.
+    const familyId = randomUUID();
+    const accessToken = this.jwtService.sign(
+      { ...payload, sid: familyId },
+      { expiresIn: ACCESS_TOKEN_EXPIRY },
+    );
 
     const refreshPayload = { sub: userId, type: 'refresh', jti: randomUUID() };
     const refreshToken = this.jwtService.sign(refreshPayload, {
@@ -479,7 +536,10 @@ export class SessionService {
 
     const expiresAt = new Date();
     expiresAt.setDate(expiresAt.getDate() + REFRESH_TOKEN_EXPIRY_DAYS);
-    await this.refreshTokenRepository.create(userId, refreshToken, expiresAt, metadata);
+    await this.refreshTokenRepository.create(userId, refreshToken, expiresAt, {
+      ...metadata,
+      familyId,
+    });
 
     return { accessToken, refreshToken };
   }

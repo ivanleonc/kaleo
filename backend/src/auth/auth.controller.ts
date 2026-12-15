@@ -1,5 +1,5 @@
-import { Controller, Post, Get, Put, Body, HttpCode, HttpStatus, Req } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiBearerAuth, ApiResponse, ApiBody } from '@nestjs/swagger';
+import { Controller, Post, Get, Put, Delete, Body, HttpCode, HttpStatus, Param, ParseUUIDPipe, Req } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiBearerAuth, ApiResponse, ApiBody, ApiParam } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service.js';
 import { LoginDto } from './dto/login.dto.js';
@@ -179,6 +179,55 @@ export class AuthController {
     return Ok(data);
   }
 
+  @Get('sessions')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Sesiones activas del usuario',
+    description: 'Una por dispositivo/navegador con sesión abierta. `current` marca la de este token.',
+  })
+  @ApiResponse({ status: 200, description: 'Lista de sesiones activas' })
+  async listSessions(
+    @CurrentUser('id') userId: string,
+    @CurrentUser('sid') sessionId?: string,
+  ) {
+    const data = await this.authService.listSessions(userId, sessionId);
+    return Ok(data);
+  }
+
+  @Post('sessions/revoke-others')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @Audit({ entityType: 'Auth', skipDiff: true })
+  @ApiOperation({ summary: 'Cerrar todas las demás sesiones' })
+  @ApiResponse({ status: 200, description: 'Sesiones cerradas' })
+  @ApiResponse({ status: 400, description: 'No se pudo identificar la sesión actual' })
+  async revokeOtherSessions(
+    @CurrentUser('id') userId: string,
+    @CurrentUser('sid') sessionId?: string,
+  ) {
+    const result = await this.authService.revokeOtherSessions(userId, sessionId);
+    return Ok({ sessions: result.sessions }, result.message);
+  }
+
+  @Delete('sessions/:id')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @Audit({ entityType: 'Auth', skipDiff: true })
+  @ApiOperation({ summary: 'Cerrar una sesión en otro dispositivo' })
+  @ApiParam({ name: 'id', description: 'Id de la sesión (GET /auth/sessions)' })
+  @ApiResponse({ status: 200, description: 'Sesión cerrada' })
+  @ApiResponse({ status: 400, description: 'Es la sesión actual: usar logout' })
+  @ApiResponse({ status: 404, description: 'Sesión no encontrada o ya cerrada' })
+  async revokeSession(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('id') userId: string,
+    @CurrentUser('sid') sessionId?: string,
+  ) {
+    const result = await this.authService.revokeSession(userId, id, sessionId);
+    return Ok(undefined, result.message);
+  }
+
   @Put('profile')
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
@@ -273,8 +322,14 @@ export class AuthController {
   async changePassword(
     @CurrentUser('id') userId: string,
     @Body() body: UpdatePasswordDto,
+    @CurrentUser('sid') sessionId?: string,
   ) {
-    const result = await this.authService.changePassword(userId, body.currentPassword, body.newPassword);
+    const result = await this.authService.changePassword(
+      userId,
+      body.currentPassword,
+      body.newPassword,
+      sessionId,
+    );
     return Ok(undefined, result.message);
   }
 

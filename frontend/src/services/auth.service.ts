@@ -1,6 +1,13 @@
 import { apiClient } from '@/api/axios';
 import type { ApiResponse } from '@/types/api';
-import type { LoginPayload, RegisterPayload, AuthResponse, ProfileResponse, TokenPair } from '@/types/auth';
+import type {
+  LoginPayload,
+  RegisterPayload,
+  AuthResponse,
+  ProfileResponse,
+  TokenPair,
+  UserSession,
+} from '@/types/auth';
 
 export class AuthService {
   async login(payload: LoginPayload): Promise<AuthResponse> {
@@ -64,6 +71,25 @@ export class AuthService {
   async cancelEmailChange(): Promise<{ success: boolean; message: string }> {
     const response = await apiClient.post('/auth/profile/email/cancel');
     return response.data;
+  }
+
+  /** Sesiones abiertas del usuario (una por dispositivo/navegador). */
+  async getSessions(): Promise<UserSession[]> {
+    const response = await apiClient.get<ApiResponse<UserSession[]>>('/auth/sessions');
+    return response.data.data ?? [];
+  }
+
+  /** Cierra una sesión de otro dispositivo. */
+  async revokeSession(sessionId: string): Promise<void> {
+    await apiClient.delete(`/auth/sessions/${sessionId}`);
+  }
+
+  /** Cierra todas las sesiones salvo la actual. Devuelve cuántas cerró. */
+  async revokeOtherSessions(): Promise<number> {
+    const response = await apiClient.post<ApiResponse<{ sessions: number }>>(
+      '/auth/sessions/revoke-others',
+    );
+    return response.data.data?.sessions ?? 0;
   }
 
   async verifyEmail(token: string): Promise<{ success: boolean; message: string }> {

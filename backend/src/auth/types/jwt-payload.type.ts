@@ -37,4 +37,9 @@ export interface JwtPayload {
    * Solo se otorga por SQL directo; ningún endpoint escribe esta columna.
    */
   isSuperAdmin: boolean;
+  /**
+   * Sesión (family_id de refresh_tokens) que emitió este access token. Permite
+   * marcar "esta sesión" y cerrar las demás. Ausente en tokens antiguos.
+   */
+  sid?: string;
 }

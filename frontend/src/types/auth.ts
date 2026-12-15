@@ -51,6 +51,18 @@ export interface AuthResponse {
   };
 }
 
+/** Sesión abierta del usuario (`GET /auth/sessions`). */
+export interface UserSession {
+  id: string;
+  ipAddress: string | null;
+  userAgent: string | null;
+  lastUsedAt: string;
+  createdAt: string;
+  expiresAt: string;
+  /** Es la sesión de este navegador. */
+  current: boolean;
+}
+
 export interface TokenPair {
   accessToken: string;
   refreshToken: string;

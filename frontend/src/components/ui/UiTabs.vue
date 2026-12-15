@@ -96,9 +96,18 @@ const onKeydown = (event: KeyboardEvent) => {
   gap: var(--space-1);
 }
 
+/*
+ * Con muchas pestañas se desplaza en horizontal (rueda, trackpad o táctil),
+ * sin barra visible ni scroll vertical.
+ */
 .ui-tabs--scroll {
   overflow-x: auto;
-  scrollbar-width: thin;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.ui-tabs--scroll::-webkit-scrollbar {
+  display: none;
 }
 
 .ui-tab {
@@ -131,14 +140,17 @@ const onKeydown = (event: KeyboardEvent) => {
   font-weight: 600;
 }
 
-/* Variante subrayada */
+/*
+ * Variante subrayada. La línea base es una sombra interior (no un borde ni un
+ * margen negativo): así el subrayado activo la cubre sin desbordar el
+ * contenedor, que es lo que generaba un scroll vertical de 1px.
+ */
 .ui-tabs--underline {
-  border-bottom: 1px solid var(--border);
+  box-shadow: inset 0 -1px 0 var(--border);
 }
 
 .ui-tabs--underline .ui-tab {
   border-bottom: 2px solid transparent;
-  margin-bottom: -1px;
 }
 
 .ui-tabs--underline .ui-tab.is-active {
@@ -184,6 +196,12 @@ const onKeydown = (event: KeyboardEvent) => {
 @media (max-width: 640px) {
   .ui-tabs:not(.ui-tabs--pills) {
     overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+
+  .ui-tabs:not(.ui-tabs--pills)::-webkit-scrollbar {
+    display: none;
   }
 }
 </style>

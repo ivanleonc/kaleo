@@ -90,7 +90,18 @@ export class PasswordService {
   // ---------------------------------------------------------------------------
   // Cambio de contraseña voluntario
   // ---------------------------------------------------------------------------
-  async changePassword(userId: string, currentPassword: string, newPasswordPlain: string) {
+  /**
+   * Cambia la contraseña y cierra las demás sesiones del usuario (otros
+   * dispositivos). La sesión actual (`currentSessionId`) sigue abierta; si no
+   * se conoce (token anterior a `sid`) no se revoca ninguna, para no cerrar la
+   * sesión de quien acaba de cambiarla.
+   */
+  async changePassword(
+    userId: string,
+    currentPassword: string,
+    newPasswordPlain: string,
+    currentSessionId?: string,
+  ) {
     validatePasswordStrength(newPasswordPlain);
     const user = await this.userRepository.findByEmail(
       (await this.userRepository.findById(userId))?.email,
@@ -113,6 +124,13 @@ export class PasswordService {
         [userId, newHash],
       );
       await this.cleanupHistoryInTx(runner, userId);
+      if (currentSessionId) {
+        await runner.query(
+          `UPDATE refresh_tokens SET revoked = TRUE
+            WHERE user_id = $1 AND family_id <> $2 AND revoked = FALSE`,
+          [userId, currentSessionId],
+        );
+      }
     });
 
     const companyId = await this.getFirstCompanyId(userId);
