@@ -4,6 +4,7 @@ import * as nodemailer from 'nodemailer';
 import {
   passwordResetTemplate,
   emailVerificationTemplate,
+  type EmailVerificationPurpose,
   temporaryPasswordTemplate,
   invitationTemplate,
 } from './templates.js';
@@ -200,11 +201,15 @@ export class EmailService implements OnModuleInit {
     await this.send({ to: email, subject, html });
   }
 
-  async sendEmailVerification(email: string, verificationToken: string): Promise<void> {
+  async sendEmailVerification(
+    email: string,
+    verificationToken: string,
+    purpose: EmailVerificationPurpose = 'change',
+  ): Promise<void> {
     const frontendUrl = this.configService.get<string>('FRONTEND_URL', 'http://localhost:5173');
     const { subject, html } = emailVerificationTemplate(
-      `${frontendUrl}/verify-email?token=${verificationToken}`,
-      verificationToken,
+      `${frontendUrl}/verify-email?token=${encodeURIComponent(verificationToken)}`,
+      purpose,
     );
     await this.send({ to: email, subject, html });
   }

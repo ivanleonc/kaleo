@@ -196,7 +196,8 @@ export class PasswordService {
     await runInTransaction(this.authDataSource ?? this.dataSource, async (runner) => {
       const newHash = await bcrypt.hash(newPasswordPlain, SALT_ROUNDS);
       await runner.query(
-        `UPDATE users SET password_hash = $1, password_changed_at = NOW() WHERE id = $2`,
+        // Recuperar con el enlace enviado por correo prueba que el correo es suyo.
+        `UPDATE users SET password_hash = $1, password_changed_at = NOW(), email_verified = TRUE WHERE id = $2`,
         [newHash, user.id],
       );
       await runner.query(

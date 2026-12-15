@@ -24,6 +24,19 @@
         <UiButton size="sm" variant="ghost" width="auto" @click="retryProfileLoad">Reintentar</UiButton>
       </UiAlert>
 
+      <UiAlert
+        v-if="authStore.user && authStore.user.email_verified === false && !authStore.user.pending_email"
+        type="warning"
+      >
+        Tu correo <strong>{{ authStore.user.email }}</strong> todavía no está verificado.
+        Revisa tu bandeja (y la carpeta de spam) y abre el enlace que te enviamos.
+        <span class="pending-actions">
+          <UiButton variant="outline" size="sm" width="auto" :loading="isResending" @click="handleResend">
+            Reenviar enlace
+          </UiButton>
+        </span>
+      </UiAlert>
+
       <UiAlert v-if="authStore.user?.pending_email" type="info">
         Tienes un cambio de correo pendiente a <strong>{{ authStore.user?.pending_email }}</strong>.
         Revísalo para verificarlo.

@@ -250,10 +250,14 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
   @Audit({ entityType: 'Auth', skipDiff: true })
-  @ApiOperation({ summary: 'Reenviar verificación al correo pendiente' })
+  @Throttle({ default: { limit: 3, ttl: 60000 } })
+  @ApiOperation({
+    summary: 'Reenviar el enlace de verificación',
+    description: 'Al correo nuevo si hay un cambio pendiente; si no, al correo actual sin verificar.',
+  })
   @ApiResponse({ status: 200, description: 'Correo de verificación reenviado' })
   @ApiResponse({ status: 401, description: 'Token JWT inválido' })
-  @ApiResponse({ status: 409, description: 'No hay cambio de correo pendiente' })
+  @ApiResponse({ status: 409, description: 'El correo ya está verificado' })
   async resendEmailVerification(@CurrentUser('id') userId: string) {
     const result = await this.authService.resendEmailVerification(userId);
     return Ok({ email: result.email });
@@ -275,13 +279,16 @@ export class AuthController {
   @Post('verify-email')
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: 10, ttl: 60000 } })
-  @ApiOperation({ summary: 'Confirmar cambio de correo con token', description: 'Endpoint público. Activa el correo pendiente.' })
+  @ApiOperation({
+    summary: 'Confirmar correo con token',
+    description: 'Endpoint público. Verifica el correo actual o aplica el cambio de correo pendiente.',
+  })
   @ApiBody({ schema: { example: { token: 'a1b2c3d4e5f6...' } } })
   @ApiResponse({ status: 200, description: 'Correo verificado y actualizado' })
   @ApiResponse({ status: 401, description: 'Enlace inválido o expirado' })
   async verifyEmail(@Body() body: { token: string }) {
     const result = await this.authService.verifyEmail(body?.token);
-    return Ok(undefined, result.message);
+    return Ok({ email: result.email, changed: result.changed }, result.message);
   }
 
   @SkipPasswordChanged()

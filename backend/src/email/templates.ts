@@ -44,15 +44,41 @@ export function passwordResetTemplate(resetToken: string, url: string): { subjec
   };
 }
 
-export function emailVerificationTemplate(url: string, verificationToken: string): { subject: string; html: string } {
+/**
+ * - `signup`: cuenta recién creada.
+ * - `verify`: confirmar el correo actual de una cuenta existente.
+ * - `change`: confirmar el correo nuevo de un cambio de correo.
+ */
+export type EmailVerificationPurpose = 'signup' | 'verify' | 'change';
+
+const VERIFICATION_COPY: Record<EmailVerificationPurpose, { title: string; body: string }> = {
+  signup: {
+    title: `Bienvenido a ${BRAND_NAME}`,
+    body: 'Gracias por registrarte. Confirma que este correo es tuyo para proteger tu cuenta y poder recuperarla si olvidas tu contraseña.',
+  },
+  verify: {
+    title: 'Confirma tu correo',
+    body: 'Pediste verificar este correo en tu cuenta. Confírmalo para poder recuperar tu acceso y recibir avisos importantes.',
+  },
+  change: {
+    title: 'Confirma tu nuevo correo',
+    body: 'Pediste cambiar el correo de tu cuenta a esta dirección. El cambio se aplica cuando lo confirmes; hasta entonces sigues ingresando con tu correo anterior.',
+  },
+};
+
+export function emailVerificationTemplate(
+  url: string,
+  purpose: EmailVerificationPurpose = 'change',
+): { subject: string; html: string } {
+  const copy = VERIFICATION_COPY[purpose];
   return {
-    subject: `Verifica tu email - ${BRAND_NAME}`,
+    subject: `${copy.title} - ${BRAND_NAME}`,
     html: emailLayout(
-      'Verifica tu email',
-      `<h2>Bienvenido a ${BRAND_NAME}</h2>
-       <p>Gracias por registrarte. Para activar tu cuenta, verifica tu email.</p>
-       ${primaryButton(url, 'Verificar email')}
-       <p>O usa este código: ${codeBlock(verificationToken)}</p>`,
+      copy.title,
+      `<h2>${copy.title}</h2>
+       <p>${copy.body}</p>
+       ${primaryButton(url, 'Confirmar correo')}
+       <p>El enlace vence en 24 horas. Si no fuiste tú, ignora este correo.</p>`,
     ),
   };
 }

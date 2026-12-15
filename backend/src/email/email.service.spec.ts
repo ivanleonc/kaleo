@@ -139,10 +139,15 @@ describe('EmailService', () => {
       expect(html).toContain('https://app/reset?token=TOKEN123');
     });
 
-    it('verificación incluye URL y token', () => {
-      const { subject, html } = emailVerificationTemplate('https://app/verify?token=T', 'T');
-      expect(subject).toContain('Verifica');
-      expect(html).toContain('https://app/verify?token=T');
+    it('verificación incluye la URL y el texto según el motivo, sin mostrar el token', () => {
+      const signup = emailVerificationTemplate('https://app/verify?token=SECRET', 'signup');
+      expect(signup.subject).toContain('Bienvenido');
+      expect(signup.html).toContain('https://app/verify?token=SECRET');
+      expect(signup.html.match(/SECRET/g)).toHaveLength(1);
+
+      const change = emailVerificationTemplate('https://app/verify?token=T', 'change');
+      expect(change.subject).toContain('nuevo correo');
+      expect(change.html).toContain('sigues ingresando con tu correo anterior');
     });
 
     it('temporal incluye clave y login sin el hash', () => {

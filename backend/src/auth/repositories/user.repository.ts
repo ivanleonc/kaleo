@@ -110,40 +110,49 @@ export class UserRepository {
 
   async setEmailVerified(userId: string): Promise<void> {
     await this.dataSource.query(
-      `UPDATE users SET email_verified = TRUE, email_verification_token = NULL WHERE id = $1`,
+      `UPDATE users SET email_verified = TRUE, email_verification_token = NULL,
+              email_verification_expires_at = NULL WHERE id = $1`,
       [userId],
     );
   }
 
-  async setEmailVerificationToken(userId: string, token: string): Promise<void> {
+  /** Token (ya hasheado) para verificar el correo actual; vence en 24 horas. */
+  async setEmailVerificationToken(userId: string, tokenHash: string): Promise<void> {
     await this.dataSource.query(
-      `UPDATE users SET email_verification_token = $1 WHERE id = $2`,
-      [token, userId],
+      `UPDATE users SET email_verification_token = $1,
+              email_verification_expires_at = NOW() + INTERVAL '24 hours'
+       WHERE id = $2`,
+      [tokenHash, userId],
     );
   }
 
-  async findByVerificationToken(token: string) {
+  /**
+   * Busca por el hash del token. También acepta el token en claro para los
+   * enlaces emitidos antes de guardar solo el hash.
+   */
+  async findByVerificationToken(tokenHash: string, legacyToken: string) {
     const result = await this.dataSource.query(
-      `SELECT id, email, name, pending_email, email_verification_expires_at FROM users
-       WHERE email_verification_token = $1 AND deleted_at IS NULL`,
-      [token],
+      `SELECT id, email, name, email_verified, pending_email, email_verification_expires_at FROM users
+       WHERE email_verification_token IN ($1, $2) AND deleted_at IS NULL`,
+      [tokenHash, legacyToken],
     );
     return result[0] || null;
   }
 
-  async requestEmailChange(userId: string, pendingEmail: string, token: string): Promise<void> {
+  async requestEmailChange(userId: string, pendingEmail: string, tokenHash: string): Promise<void> {
     // NOTE: migration 015 must add column email_verification_expires_at (TIMESTAMPTZ) to users table
     await this.dataSource.query(
       `UPDATE users SET pending_email = $1, email_verification_token = $2,
               email_verification_expires_at = NOW() + INTERVAL '24 hours' WHERE id = $3`,
-      [pendingEmail.trim().toLowerCase(), token, userId],
+      [pendingEmail.trim().toLowerCase(), tokenHash, userId],
     );
   }
 
   async confirmEmailChange(userId: string, newEmail: string): Promise<void> {
     await this.dataSource.query(
       `UPDATE users SET email = $1, pending_email = NULL,
-              email_verified = TRUE, email_verification_token = NULL
+              email_verified = TRUE, email_verification_token = NULL,
+              email_verification_expires_at = NULL
        WHERE id = $2`,
       [newEmail.trim().toLowerCase(), userId],
     );

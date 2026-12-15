@@ -92,7 +92,10 @@ export class AuthService {
     return response.data.data?.sessions ?? 0;
   }
 
-  async verifyEmail(token: string): Promise<{ success: boolean; message: string }> {
+  /** `changed`: se aplicó un cambio de correo; si no, se verificó el actual. */
+  async verifyEmail(
+    token: string,
+  ): Promise<{ success: boolean; message: string; data?: { email: string; changed: boolean } }> {
     const response = await apiClient.post('/auth/verify-email', { token });
     return response.data;
   }

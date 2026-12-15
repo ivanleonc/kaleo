@@ -11,6 +11,7 @@
       <AppSidebar />
 
       <main id="contenido-principal" class="main-content" tabindex="-1">
+        <EmailVerificationBanner />
         <div v-if="entitlementsStore.isReadOnly" class="read-only-banner" role="status">
           <strong>Modo solo lectura.</strong>
           La suscripción venció: puedes consultar la información, pero los módulos de packs
@@ -42,6 +43,7 @@ import { useEntitlementsStore } from '@/stores/entitlements.store';
 import AppTopbar from '@/components/layout/AppTopbar.vue';
 import AppSidebar from '@/components/layout/AppSidebar.vue';
 import UiOfflineBanner from '@/components/ui/UiOfflineBanner.vue';
+import EmailVerificationBanner from '@/components/features/account/EmailVerificationBanner.vue';
 
 const route = useRoute();
 const { companyId } = useCompanyPath();

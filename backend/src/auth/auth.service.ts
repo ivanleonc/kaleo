@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { RegistrationService } from './registration.service.js';
 import { SessionService } from './session.service.js';
 import { PasswordService } from './password.service.js';
@@ -11,8 +11,20 @@ export class AuthService {
     private passwordService: PasswordService,
   ) {}
 
-  register(email: string, passwordPlain: string, name?: string) {
-    return this.registrationService.register(email, passwordPlain, name);
+  private readonly logger = new Logger(AuthService.name);
+
+  async register(email: string, passwordPlain: string, name?: string) {
+    const result = await this.registrationService.register(email, passwordPlain, name);
+    // El correo de verificación no debe hacer fallar el registro: si no sale,
+    // la persona puede reenviarlo desde el aviso de la app.
+    try {
+      await this.sessionService.sendEmailVerification(result.user.id, 'signup');
+    } catch (error) {
+      this.logger.error(
+        `Registro ${result.user.id}: no se pudo enviar la verificación: ${(error as Error).message}`,
+      );
+    }
+    return result;
   }
 
   login(email: string, passwordPlain: string, ip?: string, userAgent?: string) {

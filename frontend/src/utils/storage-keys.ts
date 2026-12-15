@@ -17,6 +17,8 @@ export const STORAGE_KEYS = {
   tableColumns: (tableId: string) => `kaleo:table-columns:${tableId}`,
   /** "Primeros pasos" del Panel ocultado por el usuario, por empresa. */
   gettingStartedHidden: (companyId: string) => `kaleo:getting-started-hidden:${companyId}`,
+  /** Aviso de verificación de correo oculto en esta sesión del navegador. */
+  emailBannerDismissed: (userId: string) => `kaleo:email-banner-dismissed:${userId}`,
 } as const;
 
 /**

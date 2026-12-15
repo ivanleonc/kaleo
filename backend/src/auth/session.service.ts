@@ -433,9 +433,9 @@ export class SessionService {
     const user = await this.userRepository.findById(userId);
     if (!user) throw new UnauthorizedException('Usuario no encontrado');
 
-    const token = randomBytes(32).toString('hex');
-    await this.userRepository.requestEmailChange(userId, newEmail, token);
-    await this.emailService.sendEmailVerification(newEmail, token);
+    const { token, tokenHash } = this.newVerificationToken();
+    await this.userRepository.requestEmailChange(userId, newEmail, tokenHash);
+    await this.emailService.sendEmailVerification(newEmail, token, 'change');
 
     const companyId = await this.getFirstCompanyId(userId);
     if (companyId) {
@@ -453,28 +453,80 @@ export class SessionService {
     return newEmail;
   }
 
+  /** Token aleatorio para el enlace; en la base solo se guarda su hash. */
+  private newVerificationToken(): { token: string; tokenHash: string } {
+    const token = randomBytes(32).toString('hex');
+    return { token, tokenHash: sha256(token) };
+  }
+
+  /**
+   * Envía el enlace para confirmar el correo actual (registro o cuenta sin
+   * verificar). Sin efecto si el correo ya está verificado.
+   */
+  async sendEmailVerification(
+    userId: string,
+    purpose: 'signup' | 'verify' = 'verify',
+  ): Promise<{ email: string } | null> {
+    const user = await this.userRepository.findById(userId);
+    if (!user || user.email_verified) return null;
+
+    const { token, tokenHash } = this.newVerificationToken();
+    await this.userRepository.setEmailVerificationToken(userId, tokenHash);
+    await this.emailService.sendEmailVerification(user.email, token, purpose);
+    return { email: user.email };
+  }
+
+  /**
+   * Reenvía el enlace pendiente: si hay un cambio de correo en curso, al
+   * correo nuevo; si no, al correo actual cuando todavía no está verificado.
+   */
   async resendEmailVerification(userId: string) {
     const user = await this.userRepository.findById(userId);
     if (!user) throw new UnauthorizedException('Usuario no encontrado');
-    if (!user.pending_email) {
-      throw new ConflictException('No tienes ningún cambio de correo pendiente');
+
+    if (user.pending_email) {
+      const { token, tokenHash } = this.newVerificationToken();
+      await this.userRepository.requestEmailChange(userId, user.pending_email, tokenHash);
+      await this.emailService.sendEmailVerification(user.pending_email, token, 'change');
+      return { email: user.pending_email };
     }
 
-    const token = randomBytes(32).toString('hex');
-    await this.userRepository.requestEmailChange(userId, user.pending_email, token);
-    await this.emailService.sendEmailVerification(user.pending_email, token);
+    if (user.email_verified) {
+      throw new ConflictException('Tu correo ya está verificado');
+    }
 
-    return { email: user.pending_email };
+    const sent = await this.sendEmailVerification(userId, 'verify');
+    return { email: sent?.email ?? user.email };
   }
 
   async verifyEmail(token: string) {
-    const user = await this.userRepository.findByVerificationToken(token);
-    if (!user || !user.pending_email) {
+    if (!token || typeof token !== 'string') {
+      throw new UnauthorizedException('Enlace de verificación inválido o expirado');
+    }
+    const user = await this.userRepository.findByVerificationToken(sha256(token), token);
+    if (!user) {
       throw new UnauthorizedException('Enlace de verificación inválido o expirado');
     }
 
     if (user.email_verification_expires_at && new Date(user.email_verification_expires_at) <= new Date()) {
       throw new UnauthorizedException('El enlace ha expirado. Solicita uno nuevo.');
+    }
+
+    // Verificación del correo actual (registro o cuenta sin verificar).
+    if (!user.pending_email) {
+      await this.userRepository.setEmailVerified(user.id);
+      const companyId = await this.getFirstCompanyId(user.id);
+      if (companyId) {
+        await this.auditLogService.log({
+          userId: user.id,
+          companyId,
+          action: 'EMAIL_VERIFIED',
+          entityType: 'User',
+          entityId: user.id,
+          newValues: { email: user.email },
+        });
+      }
+      return { message: 'Correo verificado correctamente', email: user.email, changed: false };
     }
 
     await this.userRepository.confirmEmailChange(user.id, user.pending_email);
@@ -492,7 +544,11 @@ export class SessionService {
       });
     }
 
-    return { message: 'Correo verificado y actualizado correctamente' };
+    return {
+      message: 'Correo verificado y actualizado correctamente',
+      email: user.pending_email as string,
+      changed: true,
+    };
   }
 
   async cancelEmailChange(userId: string) {

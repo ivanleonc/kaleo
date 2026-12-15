@@ -145,3 +145,86 @@ describe('SessionService: sesiones activas', () => {
     await expect(service.revokeOtherSessions('user-1')).rejects.toBeInstanceOf(BadRequestException);
   });
 });
+
+describe('SessionService: verificación de correo', () => {
+  function setup(user: Record<string, any> | null) {
+    const userRepository = {
+      findById: vi.fn(async () => user),
+      findByVerificationToken: vi.fn(async () => user),
+      setEmailVerificationToken: vi.fn(),
+      setEmailVerified: vi.fn(),
+      requestEmailChange: vi.fn(),
+      confirmEmailChange: vi.fn(),
+    };
+    const emailService = { sendEmailVerification: vi.fn() };
+    const companyService = { getUserCompanies: vi.fn(async () => [{ id: 'c-1' }]) };
+    const auditLogService = { log: vi.fn() };
+    const service = new SessionService(
+      userRepository as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      companyService as any,
+      auditLogService as any,
+      {} as any,
+      emailService as any,
+      {} as any,
+    );
+    return { service, userRepository, emailService, auditLogService };
+  }
+
+  const pending = { id: 'u-1', email: 'ana@acme.co', email_verified: false, pending_email: null };
+
+  it('al registrarse envía el enlace y guarda solo el hash del token', async () => {
+    const { service, userRepository, emailService } = setup(pending);
+    await service.sendEmailVerification('u-1', 'signup');
+
+    const [, sentToken, purpose] = emailService.sendEmailVerification.mock.calls[0]!;
+    const [, storedHash] = userRepository.setEmailVerificationToken.mock.calls[0]!;
+    expect(purpose).toBe('signup');
+    expect(storedHash).not.toBe(sentToken);
+    expect(storedHash).toMatch(/^[a-f0-9]{64}$/);
+  });
+
+  it('no envía nada si el correo ya está verificado', async () => {
+    const { service, emailService } = setup({ ...pending, email_verified: true });
+    expect(await service.sendEmailVerification('u-1')).toBeNull();
+    expect(emailService.sendEmailVerification).not.toHaveBeenCalled();
+  });
+
+  it('reenviar va al correo nuevo si hay un cambio pendiente, o al actual si falta verificarlo', async () => {
+    const change = setup({ ...pending, email_verified: true, pending_email: 'nuevo@acme.co' });
+    await expect(change.service.resendEmailVerification('u-1')).resolves.toEqual({ email: 'nuevo@acme.co' });
+    expect(change.emailService.sendEmailVerification).toHaveBeenCalledWith('nuevo@acme.co', expect.any(String), 'change');
+
+    const current = setup(pending);
+    await expect(current.service.resendEmailVerification('u-1')).resolves.toEqual({ email: 'ana@acme.co' });
+    expect(current.emailService.sendEmailVerification).toHaveBeenCalledWith('ana@acme.co', expect.any(String), 'verify');
+
+    const done = setup({ ...pending, email_verified: true });
+    await expect(done.service.resendEmailVerification('u-1')).rejects.toThrow('ya está verificado');
+  });
+
+  it('el enlace verifica el correo actual o aplica el cambio pendiente', async () => {
+    const current = setup(pending);
+    await expect(current.service.verifyEmail('tok')).resolves.toMatchObject({ changed: false, email: 'ana@acme.co' });
+    expect(current.userRepository.setEmailVerified).toHaveBeenCalledWith('u-1');
+    expect(current.userRepository.confirmEmailChange).not.toHaveBeenCalled();
+    expect(current.auditLogService.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'EMAIL_VERIFIED' }));
+
+    const change = setup({ ...pending, pending_email: 'nuevo@acme.co' });
+    await expect(change.service.verifyEmail('tok')).resolves.toMatchObject({ changed: true, email: 'nuevo@acme.co' });
+    expect(change.userRepository.confirmEmailChange).toHaveBeenCalledWith('u-1', 'nuevo@acme.co');
+  });
+
+  it('rechaza enlaces vencidos o inexistentes', async () => {
+    const expired = setup({ ...pending, email_verification_expires_at: new Date(Date.now() - 1000) });
+    await expect(expired.service.verifyEmail('tok')).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(expired.userRepository.setEmailVerified).not.toHaveBeenCalled();
+
+    const missing = setup(null);
+    await expect(missing.service.verifyEmail('tok')).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(missing.service.verifyEmail('')).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+});

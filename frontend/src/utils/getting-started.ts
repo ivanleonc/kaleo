@@ -89,7 +89,7 @@ export function buildGettingStartedSteps(input: GettingStartedInput): GettingSta
     description: 'Así podrás recuperar tu cuenta y recibir avisos importantes.',
     done: input.emailVerified,
     path: '/profile',
-    action: 'Ver cuenta',
+    action: 'Verificar correo',
   });
 
   return steps;
