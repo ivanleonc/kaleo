@@ -23,11 +23,12 @@ export const MODULE_MANIFESTS: ModuleManifest[] = [
     ],
   },
   {
-    code: 'core.analyses',
+    // Pack de energía: se asigna por plan (antes era `core.analyses`, always-on).
+    code: 'energy.analytics',
     name: 'Analítica',
     version: '1.0.0',
     vertical: 'energy',
-    isCore: true,
+    isCore: false,
     dependsOn: [],
     permissions: [
       Permissions.ANALYSES.READ,
@@ -61,6 +62,27 @@ export const MODULE_MANIFESTS: ModuleManifest[] = [
         title: 'Crea tu primer análisis',
         description: 'Carga un archivo de consumo para ver indicadores y reportes.',
         route: '/analyses',
+      },
+    ],
+  },
+  {
+    code: 'energy.mining',
+    name: 'Minería de datos',
+    version: '1.0.0',
+    vertical: 'energy',
+    isCore: false,
+    // Consume los mismos datos de energía que Analítica.
+    dependsOn: ['energy.analytics'],
+    permissions: [Permissions.MINING.READ],
+    routes: [
+      {
+        path: '/mining',
+        name: 'Mining',
+        title: 'Minería',
+        permission: Permissions.MINING.READ,
+        icon: 'mining',
+        nav: true,
+        order: 22,
       },
     ],
   },

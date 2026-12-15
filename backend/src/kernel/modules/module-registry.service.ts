@@ -5,6 +5,18 @@ import { validateManifests } from './module-manifest.validator.js';
 import { EntitlementService } from '../billing/entitlement.service.js';
 import type { EnabledModule, ModuleManifest, ModuleStatus } from './module-manifest.types.js';
 
+export interface PermissionModuleInfo {
+  module_code: string | null;
+  module_name: string | null;
+  module_vertical: ModuleManifest['vertical'];
+  module_is_core: boolean;
+  available: boolean;
+}
+
+function permissionPrefix(code: string): string {
+  return code.split('.').slice(0, 2).join('.');
+}
+
 @Injectable()
 export class ModuleRegistryService implements OnModuleInit {
   private readonly logger = new Logger(ModuleRegistryService.name);
@@ -76,6 +88,44 @@ export class ModuleRegistryService implements OnModuleInit {
   /** Catálogo completo (super-admin). */
   listCatalog(): ModuleManifest[] {
     return this.manifests;
+  }
+
+  /**
+   * Módulo dueño de un permiso: primero por coincidencia exacta con el
+   * manifest y luego por prefijo `<dominio>.<recurso>` (así
+   * `construction.projects.budget_read` pertenece a Proyectos aunque el
+   * manifest solo liste el CRUD). `undefined` si ningún módulo lo declara.
+   */
+  findPermissionOwner(permissionCode: string): ModuleManifest | undefined {
+    const exact = this.manifests.find((manifest) => manifest.permissions.includes(permissionCode));
+    if (exact) return exact;
+
+    const prefix = permissionPrefix(permissionCode);
+    return this.manifests.find((manifest) =>
+      manifest.permissions.some((permission) => permissionPrefix(permission) === prefix),
+    );
+  }
+
+  /**
+   * Anota cada permiso con su módulo y si la empresa lo tiene. El editor de
+   * roles usa `available` para no ofrecer permisos de módulos no asignados.
+   */
+  async annotatePermissions<T extends { code: string }>(
+    companyId: string,
+    permissions: T[],
+  ): Promise<Array<T & PermissionModuleInfo>> {
+    const enabled = new Set((await this.getEnabledModules(companyId)).map((m) => m.code));
+    return permissions.map((permission) => {
+      const owner = this.findPermissionOwner(permission.code);
+      return {
+        ...permission,
+        module_code: owner?.code ?? null,
+        module_name: owner?.name ?? null,
+        module_vertical: owner?.vertical ?? null,
+        module_is_core: owner?.isCore ?? true,
+        available: owner ? enabled.has(owner.code) : true,
+      };
+    });
   }
 
   async setModuleEnabled(

@@ -43,6 +43,11 @@ export const Permissions = {
     DELETE: 'core.analyses.delete',
   },
 
+  /** Minería de datos (módulo `energy.mining`). */
+  MINING: {
+    READ: 'energy.mining.read',
+  },
+
   AUDIT: {
     READ: 'core.audit.read',
   },

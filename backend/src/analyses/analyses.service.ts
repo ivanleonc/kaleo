@@ -17,6 +17,9 @@ import type {
   EnergyAnalysisSummary,
 } from './types/analysis.types.js';
 
+/** Código del módulo en el registry (pack de energía, asignado por plan). */
+export const ANALYTICS_MODULE_CODE = 'energy.analytics';
+
 @Injectable()
 export class AnalysesService {
   private readonly logger = new Logger(AnalysesService.name);
@@ -103,8 +106,8 @@ export class AnalysesService {
       throw new BadRequestException('El tamaño del archivo es requerido');
     }
 
-    await this.entitlements.assertModule(companyId, 'core.analyses');
-    await this.entitlements.assertWithinLimit(companyId, 'core.analyses', 'create', 1);
+    await this.entitlements.assertModule(companyId, ANALYTICS_MODULE_CODE);
+    await this.entitlements.assertWithinLimit(companyId, ANALYTICS_MODULE_CODE, 'create', 1);
 
     const analysis = await this.analysisRepository.create(companyId, userId, {
       name: dto.name,
@@ -117,7 +120,7 @@ export class AnalysesService {
     });
 
     try {
-      await this.entitlements.consume(companyId, 'core.analyses', 'create', 1);
+      await this.entitlements.consume(companyId, ANALYTICS_MODULE_CODE, 'create', 1);
     } catch (error) {
       // La operación ya se completó; no romper la respuesta por el contador.
       this.logger.warn(

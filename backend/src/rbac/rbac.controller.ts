@@ -19,10 +19,16 @@ export class RbacController {
   @Get('permissions')
   @UseGuards(RolesGuard)
   @Roles(SystemRoles.OWNER, SystemRoles.ADMIN, SystemRoles.VIEWER)
-  @ApiOperation({ summary: 'Obtener catálogo maestro de permisos' })
+  @ApiOperation({
+    summary: 'Obtener catálogo maestro de permisos',
+    description:
+      'Con x-company-id cada permiso incluye su módulo (module_code, module_name) ' +
+      'y `available`: si la empresa tiene ese módulo asignado.',
+  })
+  @ApiHeader({ name: 'x-company-id', description: 'UUID de la empresa activa', required: false })
   @ApiResponse({ status: 200, description: 'Lista de todos los permisos del sistema' })
-  async getAllPermissions() {
-    const permissions = await this.rbacService.getAllPermissions();
+  async getAllPermissions(@Headers('x-company-id') companyId?: string) {
+    const permissions = await this.rbacService.getAllPermissions(companyId);
     return Ok(permissions);
   }
 

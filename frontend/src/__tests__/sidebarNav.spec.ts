@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { EnabledModule } from '@saas/shared';
-import { buildSidebarNav } from '@/components/layout/sidebar-nav';
+import { buildSidebarNav, groupSidebarNav } from '@/components/layout/sidebar-nav';
 
 function module(overrides: Partial<EnabledModule> = {}): EnabledModule {
   return {
@@ -57,27 +57,59 @@ describe('buildSidebarNav', () => {
     });
   });
 
-  it('agrega Minería junto a Analítica cuando el módulo y el permiso existen', () => {
-    const analyses = module({
-      code: 'core.analyses',
-      name: 'Analítica',
-      routes: [
-        { path: '/analyses', name: 'Analyses', title: 'Analítica', permission: 'core.analyses.read', nav: true, order: 20 },
-      ],
-    });
-    const dashboard = module({
-      code: 'core.dashboard',
-      routes: [{ path: '/dashboard', name: 'Dashboard', title: 'Panel', nav: true, order: 10 }],
-    });
+  it('agrupa en Panel → líneas de negocio → compartidos → Administración', () => {
+    const modules = [
+      module({
+        code: 'core.dashboard',
+        routes: [{ path: '/dashboard', name: 'Dashboard', title: 'Panel', nav: true, order: 10 }],
+      }),
+      module({
+        code: 'core.users',
+        routes: [{ path: '/members', name: 'Members', title: 'Equipo', nav: true, order: 30 }],
+      }),
+      module({
+        code: 'energy.analytics',
+        name: 'Analítica',
+        vertical: 'energy',
+        isCore: false,
+        routes: [{ path: '/analyses', name: 'Analyses', title: 'Analítica', nav: true, order: 20 }],
+      }),
+      module({
+        code: 'energy.mining',
+        name: 'Minería de datos',
+        vertical: 'energy',
+        isCore: false,
+        routes: [{ path: '/mining', name: 'Mining', title: 'Minería', permission: 'energy.mining.read', nav: true, order: 22 }],
+      }),
+      module({
+        code: 'shared.documents',
+        isCore: false,
+        routes: [{ path: '/documents', name: 'Documents', title: 'Documentos', nav: true, order: 75 }],
+      }),
+    ];
 
-    expect(buildSidebarNav([dashboard, analyses], () => true).map((item) => item.name)).toEqual([
-      'Dashboard',
-      'Analyses',
-      'Mining',
+    const sections = groupSidebarNav(buildSidebarNav(modules, () => true), modules);
+
+    expect(sections.map((section) => [section.label, section.items.map((item) => item.name)])).toEqual([
+      ['', ['Dashboard']],
+      ['Energía', ['Analyses', 'Mining']],
+      ['Compartidos', ['Documents']],
+      ['Administración', ['Members']],
     ]);
-    expect(buildSidebarNav([dashboard, analyses], () => false).map((item) => item.name)).toEqual([
-      'Dashboard',
-    ]);
-    expect(buildSidebarNav([dashboard], () => true).map((item) => item.name)).toEqual(['Dashboard']);
+  });
+
+  it('oculta Minería sin su permiso y omite secciones vacías', () => {
+    const modules = [
+      module({
+        code: 'energy.mining',
+        vertical: 'energy',
+        isCore: false,
+        routes: [{ path: '/mining', name: 'Mining', title: 'Minería', permission: 'energy.mining.read', nav: true, order: 22 }],
+      }),
+    ];
+
+    const items = buildSidebarNav(modules, () => false);
+    expect(items).toEqual([]);
+    expect(groupSidebarNav(items, modules)).toEqual([]);
   });
 });

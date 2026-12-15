@@ -1,17 +1,25 @@
-import { Injectable, NotFoundException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { Injectable, Optional, NotFoundException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { PermissionRepository } from './repositories/permission.repository.js';
 import { RoleRepository } from './repositories/role.repository.js';
 import { IMMUTABLE_ROLES, PROTECTED_ROLES } from '../common/constants/roles.js';
+import { ModuleRegistryService } from '../kernel/modules/module-registry.service.js';
 
 @Injectable()
 export class RbacService {
   constructor(
     private permissionRepository: PermissionRepository,
     private roleRepository: RoleRepository,
+    @Optional() private moduleRegistry?: ModuleRegistryService,
   ) {}
 
-  async getAllPermissions() {
-    return this.permissionRepository.findAll();
+  /**
+   * Catálogo de permisos. Con empresa, cada permiso trae su módulo y si la
+   * empresa lo tiene asignado (`available`); los datos de roles no cambian.
+   */
+  async getAllPermissions(companyId?: string) {
+    const permissions = await this.permissionRepository.findAll();
+    if (!companyId || !this.moduleRegistry) return permissions;
+    return this.moduleRegistry.annotatePermissions(companyId, permissions);
   }
 
   async getPermissionsByModule(module: string) {

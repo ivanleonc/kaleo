@@ -18,6 +18,8 @@ Reglas:
   fila `disabled`) o si tiene fila `enabled`, `trial` o `read_only` aunque haya
   salido del plan. `shared.documents`, `shared.parties` y `shared.catalog` se
   incluyen hoy en el plan core.
+- Analítica y Minería son packs de la vertical `energy` (`energy.analytics`,
+  `energy.mining`) desde la migración 065; antes Analítica era `core.analyses`.
 - Un módulo `core.*` no puede depender de un pack.
 - Los ciclos de dependencias se rechazan al arrancar.
 - `modules` y `module_dependencies` son catálogo global de solo lectura para `kaleo_app`.
@@ -127,11 +129,37 @@ x-company-id: <uuid>
 - La escritura queda auditada.
 - La UI de administración de módulos incluye un editor JSON por módulo.
 
+## Asignar módulos a una empresa
+
+Tres capas, de lo comercial a lo operativo:
+
+| Capa | Dónde | Qué decide |
+|---|---|---|
+| **Plan** | Super-admin → Planes | Paquete de módulos (ej. `energy` = Analítica + Minería). Se asigna a la empresa. |
+| **Selección** | Super-admin → Módulos | Dentro del plan, activar o desactivar módulos para esa empresa. |
+| **Roles y permisos** | Empresa → Roles | Qué puede hacer cada persona dentro de los módulos activos. |
+
+- **Módulos** (`/companies/:id/modules`) agrupa el catálogo por línea de negocio
+  (Energía, Construcción, Comercio…, Compartidos, Plataforma), muestra el plan
+  asignado y permite cambiarlo con una vista previa de los módulos que se
+  habilitan o dejan de estar disponibles.
+- Un módulo fuera del plan aparece como “No incluido” y no se puede activar
+  desde ahí: se cambia de plan o se agrega al plan.
+- `GET /api/permissions` con `x-company-id` anota cada permiso con su módulo y
+  `available`. El editor de roles solo ofrece permisos de módulos asignados.
+- En backend, `@UseGuards(ModuleAccessGuard)` + `@RequireModule('<code>')`
+  bloquea un controlador cuando la empresa no tiene el módulo
+  (`403 MODULE_NOT_ENABLED`). Analítica ya lo usa.
+
+Para una empresa nueva con una combinación propia de módulos: crea un plan con
+esos módulos y asígnaselo. Las dependencias se marcan solas en el editor de planes.
+
 ## Frontend shell
 
 - `useModulesStore` carga `GET /api/modules` al cambiar de empresa en `AuthenticatedLayout`.
-- El sidebar mantiene la navegación core y añade las rutas `nav` de cada pack habilitado.
-- Si hay más de un pack con navegación, aparece un selector de módulo.
+- El sidebar agrupa por secciones: Panel → líneas de negocio → Compartidos →
+  Administración (core). La agrupación vive en `utils/module-catalog.ts`.
+- Si hay más de una línea de negocio, aparece un selector para filtrarlas.
 - Las rutas llevan `meta.moduleCode`; el router bloquea módulos de pack/shared no habilitados.
 - Los `core.*` pasan siempre, incluso antes de que termine la carga.
 - Super-admin: `/companies/:companyId/modules` permite activar/desactivar packs.
@@ -139,11 +167,15 @@ x-company-id: <uuid>
 
 ## Agregar un módulo
 
-1. Añadir el manifest en `module-manifests.ts`.
-2. Declarar sus dependencias y permisos.
-3. Si es pack/shared, crear su fila en `company_modules` cuando se active.
-4. Consumir `GET /api/modules` en el shell.
-5. Test de validación: dependencia faltante, ciclo o core→pack debe fallar.
+1. Añadir el manifest en `module-manifests.ts` con su `vertical` (si la
+   vertical es nueva, agregarla a `ModuleVertical` y a `utils/module-catalog.ts`).
+2. Declarar sus dependencias y permisos (los permisos deben compartir prefijo
+   `<dominio>.<recurso>` para que el editor de roles los asocie al módulo).
+3. Migración: fila en `modules` y, si aplica, en `plan_modules` de los planes
+   que lo venden.
+4. Proteger el controlador con `ModuleAccessGuard` + `@RequireModule`.
+5. Ruta del frontend con `meta.moduleCode`.
+6. Test de validación: dependencia faltante, ciclo o core→pack debe fallar.
 
 ## Despliegue
 

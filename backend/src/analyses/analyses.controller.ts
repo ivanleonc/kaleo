@@ -21,7 +21,7 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import { AnalysesService } from './analyses.service.js';
+import { ANALYTICS_MODULE_CODE, AnalysesService } from './analyses.service.js';
 import { CreateAnalysisDto } from './dto/create-analysis.dto.js';
 import { UpdateAnalysisDto } from './dto/update-analysis.dto.js';
 import { AnalysisQueryDto } from './dto/analysis-query.dto.js';
@@ -35,9 +35,13 @@ import { ExportQueryDto } from '../common/export/export-query.dto.js';
 import { AnalysisExportQueryDto } from './dto/analysis-export-query.dto.js';
 import { Audit } from '../common/decorators/audit-context.decorator.js';
 import { Permissions } from '../common/constants/permissions.js';
+import { ModuleAccessGuard } from '../kernel/modules/module-access.guard.js';
+import { RequireModule } from '../kernel/modules/require-module.decorator.js';
 
 @ApiTags('Analyses - Analítica')
 @ApiBearerAuth()
+@UseGuards(ModuleAccessGuard)
+@RequireModule(ANALYTICS_MODULE_CODE)
 @Controller('api/companies/analyses')
 export class AnalysesController {
   constructor(private readonly analysesService: AnalysesService) {}

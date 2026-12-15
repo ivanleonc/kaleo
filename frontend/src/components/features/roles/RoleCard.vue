@@ -55,36 +55,36 @@
 
     <!-- Permisos agrupados por módulo -->
     <div class="role-card-body">
-      <div v-if="role.permissions.length === 0" class="role-empty">
+      <div v-if="visiblePermissionCount === 0" class="role-empty">
         <IconLock :size="24" />
         <span>Sin permisos asignados</span>
       </div>
 
       <template v-else>
         <div
-          v-for="(perms, module) in groupedPermissions"
-          :key="module"
+          v-for="group in groupedPermissions"
+          :key="group.key"
           class="module-group"
         >
-          <button class="module-header" @click="toggleModule(String(module))">
+          <button class="module-header" @click="toggleModule(group.key)">
             <div class="module-info">
               <span
                 class="module-dot"
-                :style="{ '--module-color': `var(--module-${module}, var(--text-muted))` }"
+                :style="{ '--module-color': `var(--module-${group.colorKey}, var(--text-muted))` }"
               />
-              <span class="module-name">{{ getModuleName(String(module)) }}</span>
+              <span class="module-name">{{ group.label }}</span>
             </div>
             <div class="module-right">
-              <span class="module-count">{{ perms.length }}</span>
+              <span class="module-count">{{ group.perms.length }}</span>
               <IconChevronDown
                 :size="14"
                 class="module-chevron"
-                :class="{ rotated: !isModuleExpanded(String(module)) }"
+                :class="{ rotated: !isModuleExpanded(group.key) }"
               />
             </div>
           </button>
-          <div v-show="isModuleExpanded(String(module))" class="module-perms">
-            <div v-for="perm in perms" :key="perm.id" class="perm-item">
+          <div v-show="isModuleExpanded(group.key)" class="module-perms">
+            <div v-for="perm in group.perms" :key="perm.id" class="perm-item">
               <span class="perm-name">{{ perm.name }}</span>
               <span class="perm-code">{{ perm.code }}</span>
             </div>
@@ -97,7 +97,14 @@
     <div class="role-card-footer">
       <span class="perm-total">
         <IconKey :size="14" />
-        {{ role.permissions.length }} permisos
+        {{ visiblePermissionCount }} permisos
+        <span
+          v-if="hiddenPermissionCount > 0"
+          class="perm-hidden"
+          :title="`${hiddenPermissionCount} permisos pertenecen a módulos que la empresa no tiene asignados`"
+        >
+          · {{ hiddenPermissionCount }} de otros módulos
+        </span>
       </span>
     </div>
   </UiCard>
@@ -123,6 +130,11 @@ import {
 
 const props = defineProps<{
   role: Role;
+  /**
+   * Catálogo anotado por empresa (id → permiso con módulo y `available`).
+   * Si se pasa, los permisos de módulos no asignados se ocultan.
+   */
+  permissionCatalog?: Map<string, Permission>;
 }>();
 
 const emit = defineEmits<{
@@ -144,13 +156,38 @@ function isModuleExpanded(module: string): boolean {
 }
 
 // --- Agrupación de permisos por módulo ---
-const groupedPermissions = computed(() => {
-  const groups: Record<string, Permission[]> = {};
-  for (const p of props.role.permissions) {
-    if (!groups[p.module]) groups[p.module] = [];
-    groups[p.module]!.push(p);
+interface PermissionGroup {
+  key: string;
+  label: string;
+  colorKey: string;
+  perms: Permission[];
+}
+
+const visiblePermissions = computed(() =>
+  props.role.permissions.filter(
+    (p) => props.permissionCatalog?.get(p.id)?.available !== false,
+  ),
+);
+const visiblePermissionCount = computed(() => visiblePermissions.value.length);
+const hiddenPermissionCount = computed(
+  () => props.role.permissions.length - visiblePermissionCount.value,
+);
+
+const groupedPermissions = computed<PermissionGroup[]>(() => {
+  const groups = new Map<string, PermissionGroup>();
+  for (const p of visiblePermissions.value) {
+    const info = props.permissionCatalog?.get(p.id);
+    const key = info?.module_code ?? p.module;
+    const group = groups.get(key) ?? {
+      key,
+      label: info?.module_name ?? getModuleName(p.module),
+      colorKey: p.module,
+      perms: [],
+    };
+    group.perms.push(p);
+    groups.set(key, group);
   }
-  return groups;
+  return [...groups.values()];
 });
 
 // --- Labels ---
@@ -356,5 +393,9 @@ function getRoleDescription(name: string): string {
   gap: var(--space-1);
   font-size: var(--text-sm);
   color: var(--text-muted);
+}
+
+.perm-hidden {
+  font-size: var(--text-xs);
 }
 </style>

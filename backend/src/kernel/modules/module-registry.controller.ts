@@ -106,7 +106,7 @@ export class ModuleRegistryController {
   @Get(':code/config')
   @UseGuards(SuperAdminGuard)
   @ApiHeader({ name: 'x-company-id', description: 'UUID de la empresa activa', required: true })
-  @ApiParam({ name: 'code', example: 'core.analyses' })
+  @ApiParam({ name: 'code', example: 'energy.analytics' })
   @ApiOperation({ summary: 'Configuración JSON de un módulo para la empresa' })
   async getConfig(
     @Headers('x-company-id') companyId: string | undefined,
@@ -120,7 +120,7 @@ export class ModuleRegistryController {
   @UseGuards(SuperAdminGuard)
   @Audit({ entityType: 'Module', idParam: 'code', skipDiff: true })
   @ApiHeader({ name: 'x-company-id', description: 'UUID de la empresa activa', required: true })
-  @ApiParam({ name: 'code', example: 'core.analyses' })
+  @ApiParam({ name: 'code', example: 'energy.analytics' })
   @ApiOperation({ summary: 'Actualizar configuración JSON de un módulo' })
   async setConfig(
     @Headers('x-company-id') companyId: string | undefined,

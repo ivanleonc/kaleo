@@ -148,15 +148,18 @@ Orden recomendado en un endpoint de escritura:
 
 ## Límite de análisis por mes
 
-El plan `core` incluye:
+Los planes `core` y `energy` incluyen:
 
 | Módulo | Feature | Límite | Período | Tipo |
 |---|---|---|---|---|
-| `core.analyses` | `create` | 100 | mes | duro |
+| `energy.analytics` | `create` | 100 | mes | duro |
+
+> Antes de la migración 065 el módulo se llamaba `core.analyses` (always-on).
+> Límites, consumo y overrides se movieron a `energy.analytics`.
 
 `AnalysesService.createAnalysis` ejecuta:
 
-1. `assertModule('core.analyses')`
+1. `assertModule('energy.analytics')`
 2. `assertWithinLimit(..., 'create', 1)`
 3. crea el análisis,
 4. `consume(..., 'create', 1)`.

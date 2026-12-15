@@ -107,7 +107,7 @@ describe('AnalysesService', () => {
     expect(result).not.toHaveProperty('result');
     expect(entitlements.consume).toHaveBeenCalledWith(
       'company-1',
-      'core.analyses',
+      'energy.analytics',
       'create',
       1,
     );

@@ -116,17 +116,20 @@
           </div>
 
           <div class="plan-block">
-            <h4 class="plan-block-title">Módulos ({{ plan.modules.length }})</h4>
-            <div class="chip-list">
+            <h4 class="plan-block-title">Módulos de negocio ({{ businessModules(plan).length }})</h4>
+            <div v-if="businessModules(plan).length > 0" class="chip-list">
               <UiBadge
-                v-for="code in plan.modules"
-                :key="code"
+                v-for="module in businessModules(plan)"
+                :key="module.code"
                 variant="info"
                 size="sm"
+                :title="module.code"
               >
-                {{ code }}
+                {{ module.name }}
               </UiBadge>
             </div>
+            <p v-else class="muted">Solo plataforma.</p>
+            <p class="muted plan-core-note">+ módulos de plataforma (equipo, roles, ajustes…)</p>
           </div>
 
           <div class="plan-block">
@@ -198,19 +201,30 @@
         @submit="submitModules"
       >
         <UiAlert v-if="formError" type="error">{{ formError }}</UiAlert>
+        <p class="modal-hint">
+          Al marcar un módulo se incluyen sus dependencias; al desmarcarlo se
+          quitan los que dependen de él.
+        </p>
         <div class="module-checklist">
-          <label v-for="module in catalog" :key="module.code" class="module-option">
-            <input
-              type="checkbox"
-              :checked="module.isCore || selectedModules.includes(module.code)"
-              :disabled="module.isCore"
-              @change="toggleModule(module.code, ($event.target as HTMLInputElement).checked)"
-            />
-            <span>
-              <strong>{{ module.name }}</strong>
-              <small>{{ module.code }}{{ module.isCore ? ' · siempre incluido' : '' }}</small>
-            </span>
-          </label>
+          <fieldset v-for="group in catalogGroups" :key="group.key" class="module-fieldset">
+            <legend class="module-legend">{{ group.label }}</legend>
+            <label v-for="module in group.modules" :key="module.code" class="module-option">
+              <input
+                type="checkbox"
+                :checked="module.isCore || selectedModules.includes(module.code)"
+                :disabled="module.isCore"
+                @change="toggleModule(module.code, ($event.target as HTMLInputElement).checked)"
+              />
+              <span>
+                <strong>{{ module.name }}</strong>
+                <small>
+                  {{ module.code }}{{ module.isCore ? ' · siempre incluido' : '' }}{{
+                    module.dependsOn.length > 0 ? ` · requiere ${dependencyNames(module)}` : ''
+                  }}
+                </small>
+              </span>
+            </label>
+          </fieldset>
         </div>
       </UiFormModal>
 
@@ -291,6 +305,7 @@ import { useCompanyPath } from '@/composables/useCompanyPath';
 import { useEntitlementsStore } from '@/stores/entitlements.store';
 import { useToast } from '@/composables/useToast';
 import { apiErrorMessage } from '@/utils/error';
+import { groupModules } from '@/utils/module-catalog';
 
 interface LimitRow {
   moduleCode: string;
@@ -380,8 +395,27 @@ const isLimitsModalOpen = computed({
   },
 });
 const limitModuleOptions = computed(() =>
-  (limitsPlan.value?.modules ?? []).map((code) => ({ label: code, value: code })),
+  (limitsPlan.value?.modules ?? []).map((code) => ({
+    label: moduleName(code),
+    value: code,
+  })),
 );
+
+const catalogGroups = computed(() => groupModules(catalog.value));
+
+function moduleName(code: string): string {
+  return catalog.value.find((module) => module.code === code)?.name ?? code;
+}
+
+function dependencyNames(module: ModuleManifest): string {
+  return module.dependsOn.map(moduleName).join(', ');
+}
+
+/** Módulos no core del plan, en el orden del catálogo. */
+function businessModules(plan: PlanRecord): ModuleManifest[] {
+  const included = new Set(plan.modules);
+  return catalog.value.filter((module) => !module.isCore && included.has(module.code));
+}
 
 async function load() {
   if (!companyId.value) return;
@@ -501,12 +535,37 @@ function openModules(plan: PlanRecord) {
   selectedModules.value = plan.modules.filter((code) => !code.startsWith('core.'));
 }
 
+/**
+ * Marca un módulo con todas sus dependencias, o lo desmarca junto con los
+ * módulos que dependen de él. Así el plan nunca queda con dependencias rotas.
+ */
 function toggleModule(code: string, checked: boolean) {
+  const byCode = new Map(catalog.value.map((module) => [module.code, module]));
+  const next = new Set(selectedModules.value);
+
   if (checked) {
-    if (!selectedModules.value.includes(code)) selectedModules.value.push(code);
+    const stack = [code];
+    while (stack.length > 0) {
+      const current = stack.pop()!;
+      const module = byCode.get(current);
+      if (!module || module.isCore || next.has(current) && current !== code) continue;
+      next.add(current);
+      stack.push(...module.dependsOn);
+    }
   } else {
-    selectedModules.value = selectedModules.value.filter((item) => item !== code);
+    const stack = [code];
+    while (stack.length > 0) {
+      const current = stack.pop()!;
+      if (!next.delete(current) && current !== code) continue;
+      stack.push(
+        ...catalog.value
+          .filter((module) => module.dependsOn.includes(current))
+          .map((module) => module.code),
+      );
+    }
   }
+
+  selectedModules.value = [...next];
 }
 
 async function submitModules() {
@@ -734,6 +793,42 @@ onMounted(load);
   gap: var(--space-2);
   max-height: 420px;
   overflow-y: auto;
+}
+
+.module-fieldset {
+  margin: 0;
+  padding: 0;
+  border: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.module-fieldset + .module-fieldset {
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+.module-legend {
+  padding: 0;
+  margin-bottom: var(--space-1);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.plan-core-note {
+  margin: var(--space-1) 0 0;
+  font-family: inherit;
+  font-size: var(--text-xs);
+}
+
+.modal-hint {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
 }
 
 .module-option {

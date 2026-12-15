@@ -53,6 +53,7 @@
           v-for="role in roles"
           :key="role.id"
           :role="role"
+          :permission-catalog="permissionCatalog"
           @edit="openEditModal"
           @delete="openDeleteModal"
         />
@@ -120,12 +121,12 @@
 
       <UiFormSection
         title="Permisos"
-        description="Selecciona las acciones que podrán realizar los miembros con este rol."
+        description="Solo se muestran los permisos de los módulos que tiene la empresa, agrupados por módulo."
       >
         <UiDualListbox
           v-model="form.permissionIds"
-          :available="allPermissionItems"
-          :selected="allPermissionItems"
+          :available="createPermissionItems"
+          :selected="createPermissionItems"
           available-label="Disponibles"
           selected-label="Asignados al Rol"
         />
@@ -192,8 +193,8 @@
     >
       <UiDualListbox
         v-model="editForm.permissionIds"
-        :available="allPermissionItems"
-        :selected="allPermissionItems"
+        :available="editPermissionItems"
+        :selected="editPermissionItems"
         available-label="Disponibles"
         selected-label="Asignados al Rol"
       />
@@ -241,6 +242,7 @@ import RoleCard from '@/components/features/roles/RoleCard.vue';
 import { useToast } from '@/composables/useToast';
 import { Permissions } from '@/constants/permissions';
 import { apiErrorMessage } from '@/utils/error';
+import { moduleCategory } from '@/utils/module-catalog';
 import { IconShield, IconPlus } from '@tabler/icons-vue';
 
 const toast = useToast();
@@ -288,13 +290,40 @@ function setColor(target: 'create' | 'edit', event: Event) {
   else editForm.color = value;
 }
 
-const allPermissionItems = computed(() =>
-  allPermissions.value.map((p) => ({
-    id: p.id,
-    label: p.name || p.code,
-    description: p.code,
-  }))
+const permissionCatalog = computed(
+  () => new Map(allPermissions.value.map((p) => [p.id, p])),
 );
+
+/** Orden: líneas de negocio → compartidos → plataforma; luego módulo y código. */
+function permissionSortKey(p: Permission): string {
+  const category = moduleCategory({
+    isCore: p.module_is_core ?? true,
+    vertical: p.module_vertical ?? null,
+  });
+  return `${String(category.order).padStart(3, '0')}|${p.module_name ?? p.module}|${p.code}`;
+}
+
+/**
+ * Permisos ofrecidos en el editor: los de módulos asignados a la empresa,
+ * más los que el rol ya tiene (para no perderlos al guardar).
+ */
+function permissionItems(keepIds: string[] = []) {
+  const keep = new Set(keepIds);
+  return allPermissions.value
+    .filter((p) => p.available !== false || keep.has(p.id))
+    .sort((a, b) => permissionSortKey(a).localeCompare(permissionSortKey(b)))
+    .map((p) => ({
+      id: p.id,
+      label: p.name || p.code,
+      description: `${p.module_name ?? 'Plataforma'} · ${p.code}${
+        p.available === false ? ' · módulo no asignado' : ''
+      }`,
+    }));
+}
+
+const createPermissionItems = computed(() => permissionItems());
+const editInitialPermissionIds = ref<string[]>([]);
+const editPermissionItems = computed(() => permissionItems(editInitialPermissionIds.value));
 
 const { isDirty: isCreateDirty, capture: snapshotCreateForm } = useDirtyForm(() => ({
   name: form.name,
@@ -347,6 +376,7 @@ function openEditModal(role: Role) {
   editForm.description = role.description || '';
   editForm.color = role.color || '';
   editForm.permissionIds = role.permissions.map((p) => p.id);
+  editInitialPermissionIds.value = [...editForm.permissionIds];
   errorMsg.value = '';
   snapshotEditForm();
   editModal.open(role);

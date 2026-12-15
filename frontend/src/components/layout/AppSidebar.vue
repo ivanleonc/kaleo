@@ -21,37 +21,39 @@
       <IconX :size="18" stroke-width="1.8" />
     </button>
     <nav class="sidebar-nav" aria-label="Navegación principal">
-      <div v-if="switchableModules.length > 1" class="module-switcher">
-        <label class="module-switcher-label" for="sidebar-module">Módulo</label>
-        <select id="sidebar-module" v-model="selectedModule" class="module-switcher-select">
-          <option value="all">Todos</option>
-          <option v-for="module in switchableModules" :key="module.code" :value="module.code">
-            {{ module.name }}
+      <div v-if="businessSections.length > 1" class="module-switcher">
+        <label class="module-switcher-label" for="sidebar-module">Línea de negocio</label>
+        <select id="sidebar-module" v-model="selectedSection" class="module-switcher-select">
+          <option value="all">Todas</option>
+          <option v-for="section in businessSections" :key="section.key" :value="section.key">
+            {{ section.label }}
           </option>
         </select>
       </div>
-      <router-link
-        v-for="item in coreNavItems"
-        :key="item.name"
-        :to="companyPath(item.path)"
-        class="nav-link"
-        :class="{ active: isItemActive(item.path) }"
-        active-class="active"
-      >
-        <component :is="moduleIcon(item.icon)" :size="22" stroke-width="1.8" />
-        <span class="nav-label">{{ item.title }}</span>
-      </router-link>
-      <router-link
-        v-for="item in visiblePackItems"
-        :key="item.name"
-        :to="companyPath(item.path)"
-        class="nav-link"
-        :class="{ active: isItemActive(item.path) }"
-        active-class="active"
-      >
-        <component :is="moduleIcon(item.icon)" :size="22" stroke-width="1.8" />
-        <span class="nav-label">{{ item.title }}</span>
-      </router-link>
+      <template v-for="section in visibleSections" :key="section.key">
+        <div
+          v-if="section.label"
+          class="nav-section"
+          role="presentation"
+        >
+          <span class="nav-section-label">{{ section.label }}</span>
+        </div>
+        <router-link
+          v-for="item in section.items"
+          :key="item.name"
+          :to="companyPath(item.path)"
+          class="nav-link"
+          :class="{ active: isItemActive(item.path) }"
+          :title="item.title"
+          active-class="active"
+        >
+          <component :is="moduleIcon(item.icon)" :size="22" stroke-width="1.8" />
+          <span class="nav-label">{{ item.title }}</span>
+        </router-link>
+      </template>
+      <div v-if="authStore.isSuperAdmin" class="nav-section" role="presentation">
+        <span class="nav-section-label">Super-admin</span>
+      </div>
       <router-link
         v-if="authStore.isSuperAdmin"
         :to="companyPath('/modules')"
@@ -112,7 +114,7 @@ import { useSidebar } from '@/composables/useSidebar';
 import { useModulesStore } from '@/stores/modules.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { moduleIcon } from './module-icons';
-import { buildSidebarNav } from './sidebar-nav';
+import { buildSidebarNav, groupSidebarNav } from './sidebar-nav';
 import {
   IconPin,
   IconPinFilled,
@@ -135,42 +137,37 @@ function isItemActive(path: string): boolean {
 }
 const modulesStore = useModulesStore();
 const authStore = useAuthStore();
-const selectedModule = ref<'all' | string>('all');
+const selectedSection = ref<'all' | string>('all');
 
 const navItems = computed(() =>
   buildSidebarNav(modulesStore.modules, (code) => authStore.hasPermission(code)),
 );
-const coreNavItems = computed(() => navItems.value.filter((item) => item.isCore));
+const sections = computed(() => groupSidebarNav(navItems.value, modulesStore.modules));
 
-const switchableModules = computed(() =>
-  modulesStore.modules.filter(
-    (module) =>
-      !module.isCore &&
-      module.routes.some(
-        (item) =>
-          item.nav &&
-          !item.path.includes(':') &&
-          (!item.permission || authStore.hasPermission(item.permission)),
-      ),
-  ),
+/** Secciones de negocio (Energía, Construcción…): las que filtra el selector. */
+const businessSections = computed(() =>
+  sections.value.filter((section) => section.key !== 'home' && section.key !== 'platform'),
 );
 
-const packNavItems = computed(() => navItems.value.filter((item) => !item.isCore));
-
-const visiblePackItems = computed(() =>
-  selectedModule.value === 'all'
-    ? packNavItems.value
-    : packNavItems.value.filter((item) => item.moduleCode === selectedModule.value),
+const visibleSections = computed(() =>
+  selectedSection.value === 'all'
+    ? sections.value
+    : sections.value.filter(
+        (section) =>
+          section.key === selectedSection.value ||
+          section.key === 'home' ||
+          section.key === 'platform',
+      ),
 );
 
 watch(
-  switchableModules,
-  (modules) => {
+  businessSections,
+  (list) => {
     if (
-      selectedModule.value !== 'all' &&
-      !modules.some((module) => module.code === selectedModule.value)
+      selectedSection.value !== 'all' &&
+      !list.some((section) => section.key === selectedSection.value)
     ) {
-      selectedModule.value = 'all';
+      selectedSection.value = 'all';
     }
   },
   { immediate: true },
@@ -345,6 +342,36 @@ const {
     padding: var(--space-2) var(--space-3);
     gap: var(--space-3);
   }
+}
+
+/* Encabezado de sección: texto al expandir, separador al colapsar. */
+.nav-section {
+  display: flex;
+  align-items: center;
+  margin: var(--space-2) var(--space-2) 2px;
+  min-height: 1px;
+  border-top: 1px solid var(--border);
+}
+
+.nav-section-label {
+  display: none;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.sidebar.is-expanded .nav-section,
+.sidebar.mobile-open .nav-section {
+  border-top: none;
+  margin: var(--space-3) var(--space-3) var(--space-1);
+}
+
+.sidebar.is-expanded .nav-section-label,
+.sidebar.mobile-open .nav-section-label {
+  display: inline;
 }
 
 .module-switcher {

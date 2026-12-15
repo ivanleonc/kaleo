@@ -261,3 +261,42 @@ describe('ModuleRegistryService module config', () => {
     );
   });
 });
+
+describe('ModuleRegistryService.annotatePermissions', () => {
+  const manifests = [
+    manifest({ code: 'core.users', permissions: ['core.users.read'] }),
+    manifest({
+      code: 'energy.analytics',
+      name: 'Analítica',
+      vertical: 'energy',
+      isCore: false,
+      permissions: ['core.analyses.read'],
+    }),
+    manifest({
+      code: 'construction.projects',
+      name: 'Proyectos',
+      vertical: 'construction',
+      isCore: false,
+      permissions: ['construction.projects.read'],
+    }),
+  ];
+
+  it('marca como no disponibles los permisos de módulos fuera del plan', async () => {
+    const service = createService(new Map(), manifests, ['energy.analytics']);
+
+    const result = await service.annotatePermissions('company-1', [
+      { code: 'core.users.read' },
+      { code: 'core.analyses.read' },
+      { code: 'construction.projects.budget_read' },
+      { code: 'legacy:perm' },
+    ]);
+
+    expect(result.map((p) => [p.code, p.module_code, p.available])).toEqual([
+      ['core.users.read', 'core.users', true],
+      ['core.analyses.read', 'energy.analytics', true],
+      // Por prefijo: pertenece a Proyectos aunque el manifest no lo liste.
+      ['construction.projects.budget_read', 'construction.projects', false],
+      ['legacy:perm', null, true],
+    ]);
+  });
+});

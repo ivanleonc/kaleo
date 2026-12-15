@@ -73,7 +73,7 @@ const routes: Array<RouteRecordRaw> = [
       requiresAuth: true,
       requiredPermission: Permissions.ANALYSES.READ,
       title: 'Analítica',
-      moduleCode: 'core.analyses',
+      moduleCode: 'energy.analytics',
     },
   },
   {
@@ -84,7 +84,7 @@ const routes: Array<RouteRecordRaw> = [
       requiresAuth: true,
       requiredPermission: Permissions.ANALYSES.READ,
       title: 'Analítica',
-      moduleCode: 'core.analyses',
+      moduleCode: 'energy.analytics',
     },
   },
   {
@@ -93,9 +93,9 @@ const routes: Array<RouteRecordRaw> = [
     component: () => import('@/views/MiningView.vue'),
     meta: {
       requiresAuth: true,
-      requiredPermission: Permissions.ANALYSES.READ,
+      requiredPermission: Permissions.MINING.READ,
       title: 'Minería',
-      moduleCode: 'core.analyses',
+      moduleCode: 'energy.mining',
     },
   },
   {
