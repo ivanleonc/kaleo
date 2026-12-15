@@ -18,6 +18,7 @@ function createDependencies() {
     listPending: vi.fn(),
     revoke: vi.fn(),
     countPendingSeats: vi.fn(async () => 0),
+    findPendingById: vi.fn(),
   };
   const memberRepository = {
     findInvalidRoleIds: vi.fn(),
@@ -230,5 +231,35 @@ describe('InvitationsService.revoke', () => {
     deps.repository.revoke.mockResolvedValue(false);
 
     await expect(deps.service.revoke('company-1', 'inv-1')).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('InvitationsService.resend', () => {
+  it('genera una invitación nueva con el mismo email, nombre y roles', async () => {
+    const deps = createDependencies();
+    deps.repository.findPendingById.mockResolvedValue({
+      id: 'inv-1', email: 'ana@acme.com', name: 'Ana', role_ids: ['role-1', 'role-2'],
+    });
+    deps.memberRepository.findInvalidRoleIds.mockResolvedValue([]);
+    deps.companyRepository.findById.mockResolvedValue({ name: 'Acme' });
+    deps.repository.create.mockResolvedValue({ id: 'inv-2', email: 'ana@acme.com', expires_at: future });
+    deps.emailService.sendInvitation.mockResolvedValue(undefined);
+
+    const result = await deps.service.resend('company-1', 'inv-1', 'user-1');
+
+    expect(deps.repository.create).toHaveBeenCalledWith(
+      expect.objectContaining({ email: 'ana@acme.com', name: 'Ana', roleIds: ['role-1', 'role-2'] }),
+      expect.any(Function),
+    );
+    expect(result).toMatchObject({ id: 'inv-2', emailSent: true });
+  });
+
+  it('responde 404 si la invitación ya no está pendiente', async () => {
+    const deps = createDependencies();
+    deps.repository.findPendingById.mockResolvedValue(undefined);
+    await expect(deps.service.resend('company-1', 'inv-x', 'user-1')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    expect(deps.repository.create).not.toHaveBeenCalled();
   });
 });

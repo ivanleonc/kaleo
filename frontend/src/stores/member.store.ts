@@ -74,6 +74,15 @@ export const useMemberStore = defineStore('member', () => {
     }, 'Error al revocar la invitación');
   };
 
+  const resendInvitation = async (invitationId: string) => {
+    if (!companyId.value) throw new Error('No hay una empresa activa seleccionada');
+    return paginated.withLoading(async () => {
+      const response = await invitationService.resend(companyId.value!, invitationId);
+      await fetchInvitations();
+      return response.data;
+    }, 'Error al reenviar la invitación');
+  };
+
   const updateMember = async (userId: string, payload: UpdateMemberPayload) => {
     if (!companyId.value) return;
     await paginated.withLoading(async () => {
@@ -167,6 +176,7 @@ export const useMemberStore = defineStore('member', () => {
     pendingInvitations,
     fetchInvitations,
     revokeInvitation,
+    resendInvitation,
     updateMember,
     removeMember,
     resetPassword,

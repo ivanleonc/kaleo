@@ -9,15 +9,68 @@
           <UiTableColumnMenu :table="memberTable" />
           <UiExportMenu :fetcher="exportMembers" />
           <UiButton v-permission="Permissions.USERS.CREATE" @click="openAddModal" width="auto">
-            <IconPlus :size="16" /> Nuevo Miembro
+            <IconPlus :size="16" /> Invitar miembro
           </UiButton>
         </template>
       </UiPageHeader>
+
+      <!-- Resumen del equipo: los contadores filtran la tabla con un clic -->
+      <section v-if="summary" class="members-summary" aria-label="Resumen del equipo">
+        <div class="summary-stats" role="group" aria-label="Filtrar por estado">
+          <button
+            v-for="stat in summaryStats"
+            :key="stat.key"
+            type="button"
+            class="summary-stat"
+            :class="[`tone-${stat.tone}`, { 'is-active': stat.active }]"
+            :aria-pressed="stat.active"
+            :disabled="stat.disabled"
+            @click="stat.onClick()"
+          >
+            <span class="summary-stat-value">{{ stat.value }}</span>
+            <span class="summary-stat-label">{{ stat.label }}</span>
+          </button>
+        </div>
+
+        <div v-if="seats" class="seat-usage" :class="`is-${seats.state}`">
+          <div class="seat-usage-head">
+            <span class="seat-usage-label">Usuarios del plan</span>
+            <strong class="seat-usage-value">{{ seats.used }} de {{ seats.max }}</strong>
+          </div>
+          <div
+            class="seat-usage-bar"
+            role="progressbar"
+            :aria-valuenow="seats.used"
+            aria-valuemin="0"
+            :aria-valuemax="seats.max"
+            aria-label="Usuarios del plan en uso"
+          >
+            <span :style="{ width: `${seats.percent}%` }"></span>
+          </div>
+          <span class="seat-usage-hint">
+            <template v-if="seats.state === 'full'">
+              Sin cupos libres. Revoca invitaciones o desactiva miembros para invitar a alguien más.
+            </template>
+            <template v-else>
+              {{ seats.available }} {{ seats.available === 1 ? 'cupo libre' : 'cupos libres' }}
+              · las invitaciones pendientes reservan cupo
+            </template>
+          </span>
+        </div>
+
+        <ul v-if="summaryNotes.length" class="summary-notes">
+          <li v-for="note in summaryNotes" :key="note">
+            <IconInfoCircle :size="14" aria-hidden="true" />
+            {{ note }}
+          </li>
+        </ul>
+      </section>
 
       <UiTableFilters v-model="memberFilterValues" :filters="memberFilterDefs" />
 
       <section
         v-if="pendingInvitations.length > 0"
+        id="pending-invitations"
         class="pending-invitations"
         aria-labelledby="pending-invitations-title"
       >
@@ -28,7 +81,8 @@
             <span class="pending-count">{{ pendingInvitations.length }}</span>
           </h2>
           <p class="pending-invitations-hint">
-            Estas personas todavía no han aceptado la invitación.
+            Estas personas todavía no han aceptado la invitación. Si el enlace venció o no
+            les llegó, reenvíala: se genera un enlace nuevo válido por 7 días.
           </p>
         </header>
 
@@ -39,16 +93,37 @@
             class="pending-item"
           >
             <div class="pending-main">
-              <strong class="pending-email">{{ invitation.email }}</strong>
-              <span v-if="invitation.roles.length" class="pending-roles">
-                {{ invitation.roles.join(', ') }}
+              <strong class="pending-email">
+                {{ invitation.name ? `${invitation.name} · ` : '' }}{{ invitation.email }}
+              </strong>
+              <span class="pending-roles">
+                <template v-if="invitation.roles.length">{{ invitation.roles.join(', ') }} · </template>
+                Enviada {{ formatRelativeTime(invitation.created_at).toLowerCase() }}
               </span>
             </div>
             <div class="pending-meta">
-              <span class="pending-expiry">
+              <span
+                class="pending-expiry"
+                :class="{
+                  'is-expired': invitationExpiry(invitation.expires_at).expired,
+                  'is-soon': invitationExpiry(invitation.expires_at).soon,
+                }"
+                :title="formatDate(invitation.expires_at)"
+              >
                 <IconClock :size="14" aria-hidden="true" />
-                Vence {{ formatDate(invitation.expires_at) }}
+                {{ invitationExpiry(invitation.expires_at).text }}
               </span>
+              <UiButton
+                v-permission="Permissions.USERS.CREATE"
+                variant="outline"
+                size="sm"
+                width="auto"
+                :loading="resendingId === invitation.id"
+                :disabled="resendingId !== null"
+                @click="resendInvitation(invitation)"
+              >
+                <IconSend :size="14" aria-hidden="true" /> Reenviar
+              </UiButton>
               <UiButton
                 v-permission="Permissions.USERS.CREATE"
                 variant="ghost"
@@ -71,7 +146,9 @@
           error-title="No pudimos cargar los miembros"
           :empty-title="emptyTitle"
           :empty-description="emptyDescription"
+          :current-user-id="authStore.user?.id ?? null"
           @retry="memberStore.fetchMembers()"
+          @toggle-status="toggleMemberStatus"
           @edit="openEditModal"
           @delete="(row) => handleDelete(row.id, row.name)"
           @reset-password="openResetPasswordModal"
@@ -92,7 +169,7 @@
               width="auto"
               @click="openAddModal"
             >
-              <IconPlus :size="16" /> Nuevo Miembro
+              <IconPlus :size="16" /> Invitar miembro
             </UiButton>
           </template>
         </MemberTable>
@@ -422,13 +499,24 @@ import { useTableView } from '@/composables/useTableView';
 import type { ServerSort } from '@/composables/useAppTable';
 import type { UserSearchResult } from '@/types/member';
 import type { PendingInvitation } from '@/types/invitation';
-import { formatDate } from '@/utils/date';
+import { formatDate, formatRelativeTime } from '@/utils/date';
+import { effectiveLimit, invitationExpiry, seatUsage } from '@/utils/member-insights';
+import { useEntitlementsStore } from '@/stores/entitlements.store';
+import type { Member, MembersSummary } from '@/types/member';
 import type { UiSelectOption } from '@/types/ui';
 import { useToast } from '@/composables/useToast';
 import { useCreateAction } from '@/composables/useCreateAction';
 import { useDebounceFn } from '@/composables/useDebounceFn';
 import { useCompanyStore } from '@/stores/company.store';
-import { IconChevronDown, IconClock, IconMail, IconPlus, IconUserCheck } from '@tabler/icons-vue';
+import {
+  IconChevronDown,
+  IconClock,
+  IconInfoCircle,
+  IconMail,
+  IconPlus,
+  IconSend,
+  IconUserCheck,
+} from '@tabler/icons-vue';
 import MemberCompaniesModal from '@/components/MemberCompaniesModal.vue';
 
 const PAGE_SIZES = [10, 20, 50, 100];
@@ -439,7 +527,7 @@ const LIST_QUERY: ListQueryConfig = {
   },
   defaultLimit: 20,
   allowedLimits: PAGE_SIZES,
-  sortable: ['name', 'email', 'status'],
+  sortable: ['name', 'email', 'status', 'last_login_at'],
 };
 
 const route = useRoute();
@@ -746,8 +834,80 @@ onMounted(async () => {
     typeof memberStore.fetchInvitations === 'function'
       ? memberStore.fetchInvitations()
       : Promise.resolve(),
+    loadSummary(),
+    companyId.value ? entitlementsStore.load(companyId.value).catch(() => {}) : Promise.resolve(),
   ]);
 });
+
+// --- RESUMEN DEL EQUIPO ---
+const entitlementsStore = useEntitlementsStore();
+const summary = ref<MembersSummary | null>(null);
+
+/** Informativo: si falla, la vista sigue funcionando sin el resumen. */
+async function loadSummary() {
+  try {
+    summary.value = (await memberService.getSummary()).data;
+  } catch {
+    summary.value = null;
+  }
+}
+
+watch(companyId, (newId, oldId) => {
+  if (newId && newId !== oldId) {
+    summary.value = null;
+    void loadSummary();
+  }
+});
+
+function setStatusFilter(status: '' | 'active' | 'inactive') {
+  memberFilterValues.value = { ...memberFilterValues.value, status };
+}
+
+function scrollToInvitations() {
+  document.getElementById('pending-invitations')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+const summaryStats = computed(() => {
+  if (!summary.value) return [];
+  const status = memberFilterValues.value.status;
+  return [
+    { key: 'all', label: 'Miembros', value: summary.value.total, tone: 'neutral', active: status === '', disabled: false, onClick: () => setStatusFilter('') },
+    { key: 'active', label: 'Activos', value: summary.value.active, tone: 'success', active: status === 'active', disabled: false, onClick: () => setStatusFilter('active') },
+    { key: 'inactive', label: 'Inactivos', value: summary.value.inactive, tone: 'danger', active: status === 'inactive', disabled: false, onClick: () => setStatusFilter('inactive') },
+    { key: 'pending', label: 'Invitaciones pendientes', value: pendingInvitations.value.length, tone: 'info', active: false, disabled: pendingInvitations.value.length === 0, onClick: scrollToInvitations },
+  ];
+});
+
+const summaryNotes = computed(() => {
+  if (!summary.value) return [];
+  const notes: string[] = [];
+  const { neverLoggedIn, temporaryPassword } = summary.value;
+  if (neverLoggedIn > 0) {
+    notes.push(
+      neverLoggedIn === 1
+        ? '1 miembro todavía no ha iniciado sesión.'
+        : `${neverLoggedIn} miembros todavía no han iniciado sesión.`,
+    );
+  }
+  if (temporaryPassword > 0) {
+    notes.push(
+      temporaryPassword === 1
+        ? '1 miembro debe cambiar su contraseña temporal al ingresar.'
+        : `${temporaryPassword} miembros deben cambiar su contraseña temporal al ingresar.`,
+    );
+  }
+  return notes;
+});
+
+const seats = computed(() =>
+  summary.value
+    ? seatUsage(
+        summary.value.active,
+        pendingInvitations.value.length,
+        effectiveLimit(entitlementsStore.snapshot, 'core.users', 'max_active'),
+      )
+    : null,
+);
 
 // Acción rápida de la paleta (Ctrl+K → "Invitar miembro").
 // Arrow function: openAddModal se declara más abajo y el argumento se
@@ -810,6 +970,7 @@ const handleAddSubmit = async () => {
       }
 
       addModal.close();
+      void loadSummary();
       toast.success(
         data.emailSent
           ? `Invitación enviada a ${addForm.email}.`
@@ -957,19 +1118,49 @@ const handleEditSubmit = async () => {
     });
     await memberService.setMemberBranches(memberId, editForm.branchIds);
     isEditModalOpen.value = false;
+    void loadSummary();
     if (statusChanged) {
       // El cambio de estado es reversible: ofrecer deshacerlo sin reabrir el modal.
       const previous = prevStatus.value;
       toast.withAction(
         'success',
         newStatus === 'active' ? 'Miembro activado' : 'Miembro desactivado',
-        { label: 'Deshacer', onClick: () => memberStore.updateMember(memberId, { status: previous }).catch(() => {}) },
+        { label: 'Deshacer', onClick: () => undoStatus(memberId, previous) },
       );
     } else {
       toast.success('Miembro actualizado correctamente');
     }
   } catch {
     // El error queda en memberStore.error y lo muestra el UiAlert del modal.
+  }
+};
+
+function undoStatus(memberId: string, status: 'active' | 'inactive') {
+  memberStore
+    .updateMember(memberId, { status })
+    .then(() => loadSummary())
+    .catch(() => {});
+}
+
+// --- ACTIVAR / DESACTIVAR DESDE LA TABLA ---
+// Reversible (toast con "Deshacer"), por eso no pide confirmación.
+const toggleMemberStatus = async (member: Member) => {
+  if (isSelf(member.id)) {
+    toast.error('No puedes cambiar tu propio acceso. Pide a otro administrador que lo haga.');
+    return;
+  }
+  const previous = member.status;
+  const next = previous === 'inactive' ? 'active' : 'inactive';
+  try {
+    await memberStore.updateMember(member.id, { status: next });
+    void loadSummary();
+    toast.withAction(
+      'success',
+      next === 'active' ? `${member.name} puede volver a ingresar` : `${member.name} ya no puede ingresar`,
+      { label: 'Deshacer', onClick: () => undoStatus(member.id, previous) },
+    );
+  } catch {
+    toast.error(memberStore.error ?? 'No se pudo cambiar el estado del miembro');
   }
 };
 
@@ -992,6 +1183,7 @@ const confirmDelete = async () => {
   try {
     await memberStore.removeMember(deleteTarget.value.id);
     deleteModal.reset();
+    void loadSummary();
     toast.success('Miembro removido del equipo');
   } catch {
     // El error queda en memberStore.error y lo muestra el UiConfirmDialog.
@@ -1036,6 +1228,24 @@ const revokeInvitationModal = useModal<PendingInvitation>();
 const isRevokeInvitationModalOpen = revokeInvitationModal.isOpen;
 const revokeInvitationTarget = revokeInvitationModal.target;
 
+const resendingId = ref<string | null>(null);
+
+const resendInvitation = async (invitation: PendingInvitation) => {
+  resendingId.value = invitation.id;
+  try {
+    const data = await memberStore.resendInvitation(invitation.id);
+    if (data?.emailSent === false) {
+      toast.warning('Se generó un enlace nuevo, pero no se pudo enviar el correo.');
+    } else {
+      toast.success(`Invitación reenviada a ${invitation.email}`);
+    }
+  } catch {
+    toast.error(memberStore.error ?? 'No se pudo reenviar la invitación');
+  } finally {
+    resendingId.value = null;
+  }
+};
+
 const openRevokeInvitationModal = (invitation: PendingInvitation) => {
   revokeInvitationModal.open(invitation);
   memberStore.error = null;
@@ -1047,6 +1257,7 @@ const confirmRevokeInvitation = async () => {
     const email = revokeInvitationTarget.value.email;
     await memberStore.revokeInvitation(revokeInvitationTarget.value.id);
     revokeInvitationModal.reset();
+    void loadSummary();
     toast.success(`Invitación a ${email} revocada`);
   } catch {
     // El error queda en memberStore.error y lo muestra el UiConfirmDialog.
@@ -1389,5 +1600,159 @@ const confirmRevokeInvitation = async () => {
   gap: var(--space-1);
   color: var(--text-muted);
   font-size: var(--text-xs);
+}
+
+.pending-expiry.is-soon {
+  color: var(--color-warning-text);
+}
+
+.pending-expiry.is-expired {
+  color: var(--color-danger-text);
+  font-weight: 600;
+}
+
+/* --- Resumen del equipo --- */
+.members-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 320px);
+  gap: var(--space-3) var(--space-4);
+  align-items: stretch;
+}
+
+.summary-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: var(--space-3);
+}
+
+.summary-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-left-width: 3px;
+  border-radius: var(--radius);
+  background-color: var(--bg-card);
+  color: var(--text-main);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.summary-stat:hover:not(:disabled) {
+  box-shadow: var(--shadow-sm);
+}
+
+.summary-stat:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.summary-stat:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.summary-stat.tone-neutral { border-left-color: var(--text-muted); }
+.summary-stat.tone-success { border-left-color: var(--color-success); }
+.summary-stat.tone-danger { border-left-color: var(--color-danger); }
+.summary-stat.tone-info { border-left-color: var(--primary); }
+
+.summary-stat.is-active {
+  border-color: var(--primary);
+  background-color: var(--color-primary-light);
+}
+
+.summary-stat-value {
+  font-size: var(--text-xl, 1.25rem);
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.summary-stat-label {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.seat-usage {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background-color: var(--bg-card);
+}
+
+.seat-usage-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.seat-usage-label,
+.seat-usage-hint {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.seat-usage-value {
+  font-size: var(--text-sm);
+  color: var(--text-main);
+}
+
+.seat-usage-bar {
+  height: 6px;
+  border-radius: 999px;
+  background-color: var(--bg-app);
+  overflow: hidden;
+}
+
+.seat-usage-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background-color: var(--color-success);
+  transition: width 0.3s ease;
+}
+
+.seat-usage.is-warn .seat-usage-bar span { background-color: var(--color-warning); }
+.seat-usage.is-full .seat-usage-bar span { background-color: var(--color-danger); }
+.seat-usage.is-full .seat-usage-hint { color: var(--color-danger-text); }
+
+.summary-notes {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.summary-notes li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+@media (max-width: 860px) {
+  .members-summary {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .summary-stat,
+  .seat-usage-bar span {
+    transition: none;
+  }
 }
 </style>

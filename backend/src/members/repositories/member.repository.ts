@@ -14,6 +14,7 @@ const MEMBER_SORT_COLUMNS: Record<string, string> = {
   name: 'u.name',
   email: 'u.email',
   created_at: 'u.created_at',
+  last_login_at: 'u.last_login_at',
   status: `CASE WHEN u.locked_until IS NOT NULL AND u.locked_until > NOW() THEN 'inactive' ELSE 'active' END`,
 };
 
@@ -86,7 +87,7 @@ export class MemberRepository {
            u.id, u.email, u.name, u.created_at,
            u.phone, u.position, u.avatar_url,
            u.document_type, u.document_number,
-           u.must_change_password,
+           u.must_change_password, u.last_login_at,
            COALESCE(array_agg(DISTINCT r.name) FILTER (WHERE r.name IS NOT NULL), '{}') as roles,
            ${statusExpr} as status
          FROM users u
@@ -98,13 +99,51 @@ export class MemberRepository {
          GROUP BY u.id, u.email, u.name, u.created_at, u.locked_until,
                   u.phone, u.position, u.avatar_url,
                   u.document_type, u.document_number,
-                  u.must_change_password
+                  u.must_change_password, u.last_login_at
          ORDER BY ${orderBy}, u.name, u.email
          LIMIT $${nextIndex} OFFSET $${nextIndex + 1}`,
         [...values, safeLimit, offset],
       );
 
       return { data, total, page: safePage, limit: safeLimit };
+    });
+  }
+
+  /**
+   * Conteos para el resumen de Miembros: total, activos, inactivos, con
+   * contraseña temporal y que nunca han ingresado.
+   */
+  async getSummary(companyId: string): Promise<{
+    total: number;
+    active: number;
+    inactive: number;
+    temporaryPassword: number;
+    neverLoggedIn: number;
+  }> {
+    this.assertCompany(companyId);
+    return withTenantTransaction(this.dataSource, this.tenantContext, async (queryRunner) => {
+      const result = await queryRunner.query(
+        `SELECT
+           COUNT(DISTINCT u.id)::int AS total,
+           COUNT(DISTINCT u.id) FILTER (
+             WHERE u.locked_until IS NULL OR u.locked_until <= NOW())::int AS active,
+           COUNT(DISTINCT u.id) FILTER (
+             WHERE u.locked_until IS NOT NULL AND u.locked_until > NOW())::int AS inactive,
+           COUNT(DISTINCT u.id) FILTER (WHERE u.must_change_password = TRUE)::int AS temporary_password,
+           COUNT(DISTINCT u.id) FILTER (WHERE u.last_login_at IS NULL)::int AS never_logged_in
+         FROM users u
+         INNER JOIN memberships m ON u.id = m.user_id AND m.status = 'active'
+         WHERE m.company_id = $1 AND u.deleted_at IS NULL`,
+        [companyId],
+      );
+      const row = result[0] ?? {};
+      return {
+        total: Number(row.total ?? 0),
+        active: Number(row.active ?? 0),
+        inactive: Number(row.inactive ?? 0),
+        temporaryPassword: Number(row.temporary_password ?? 0),
+        neverLoggedIn: Number(row.never_logged_in ?? 0),
+      };
     });
   }
 
@@ -142,7 +181,7 @@ export class MemberRepository {
     return withTenantTransaction(this.dataSource, this.tenantContext, async (queryRunner) =>
       queryRunner.query(
         `SELECT
-           u.id, u.email, u.name,
+           u.id, u.email, u.name, u.last_login_at,
            COALESCE(array_agg(DISTINCT r.name) FILTER (WHERE r.name IS NOT NULL), '{}') as roles,
            ${statusExpr} as status
          FROM users u
@@ -151,7 +190,7 @@ export class MemberRepository {
            ON mr.membership_id = m.id AND mr.company_id = m.company_id
          LEFT JOIN roles r ON mr.role_id = r.id
          WHERE ${where}
-         GROUP BY u.id, u.email, u.name, u.locked_until
+         GROUP BY u.id, u.email, u.name, u.locked_until, u.last_login_at
          ORDER BY ${orderBy}, u.name, u.email
          LIMIT $${nextIndex}`,
         [...values, EXPORT_MAX_ROWS + 1],

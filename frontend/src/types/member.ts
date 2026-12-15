@@ -11,6 +11,17 @@ export interface Member {
   document_type?: string | null;
   document_number?: string | null;
   must_change_password?: boolean;
+  /** Último inicio de sesión; null si nunca ha ingresado. */
+  last_login_at?: string | null;
+}
+
+/** Conteos de `GET /companies/users/summary`. */
+export interface MembersSummary {
+  total: number;
+  active: number;
+  inactive: number;
+  temporaryPassword: number;
+  neverLoggedIn: number;
 }
 
 export interface CreateMemberPayload {

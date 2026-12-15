@@ -25,6 +25,10 @@ export class MemberService {
     private readonly entitlements: EntitlementService,
   ) {}
 
+  getSummary(companyId: string) {
+    return this.memberRepository.getSummary(companyId);
+  }
+
   async getMembers(
     companyId: string,
     page = 1,

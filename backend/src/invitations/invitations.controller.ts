@@ -67,6 +67,33 @@ export class InvitationsController {
     return Ok(await this.invitationsService.list(companyId));
   }
 
+  @Post(':invitationId/resend')
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions('core.users.create')
+  @Audit({ entityType: 'Invitation', skip: true })
+  @ApiHeader({ name: 'x-company-id', description: 'UUID de la empresa activa', required: true })
+  @ApiParam({ name: 'invitationId', description: 'UUID de la invitación' })
+  @ApiOperation({
+    summary: 'Reenviar una invitación pendiente',
+    description: 'Genera un enlace nuevo (7 días) con los mismos roles; el enlace anterior deja de servir.',
+  })
+  @ApiResponse({ status: 201, description: 'Invitación reenviada' })
+  @ApiResponse({ status: 404, description: 'Invitación no encontrada' })
+  async resend(
+    @CurrentUser('id') userId: string,
+    @Headers('x-company-id') companyId: string | undefined,
+    @Param('invitationId', ParseUUIDPipe) invitationId: string,
+  ) {
+    if (!companyId) {
+      throw new BadRequestException('Falta el header x-company-id');
+    }
+    const result = await this.invitationsService.resend(companyId, invitationId, userId);
+    return Ok(
+      result,
+      result.emailSent ? `Invitación reenviada a ${result.email}` : 'Invitación renovada, pero no se pudo enviar el correo',
+    );
+  }
+
   @Delete(':invitationId')
   @UseGuards(PermissionsGuard)
   @RequirePermissions('core.users.create')

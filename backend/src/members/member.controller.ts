@@ -59,6 +59,16 @@ export class MemberController {
     return OkPaged(result.data, result.total, result.page, result.limit);
   }
 
+  @Get('summary')
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions('core.users.read')
+  @ApiOperation({ summary: 'Resumen de miembros (conteos por estado)' })
+  @ApiHeader({ name: 'x-company-id', description: 'UUID de la empresa activa', required: true })
+  @ApiResponse({ status: 200, description: 'total, active, inactive, temporaryPassword, neverLoggedIn' })
+  async getSummary(@Headers('x-company-id') companyId: string) {
+    return Ok(await this.memberService.getSummary(companyId));
+  }
+
   @Get('export')
   @UseGuards(PermissionsGuard)
   @RequirePermissions('core.users.read')

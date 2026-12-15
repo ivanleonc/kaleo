@@ -231,6 +231,23 @@ export class InvitationsService {
     return this.repository.listPending(companyId);
   }
 
+  /**
+   * Reenvía una invitación pendiente (o vencida sin aceptar): genera un enlace
+   * nuevo con 7 días de vigencia y el anterior deja de funcionar. Conserva
+   * email, nombre y roles.
+   */
+  async resend(companyId: string, invitationId: string, actorId: string) {
+    const invitation = await this.repository.findPendingById(companyId, invitationId);
+    if (!invitation) {
+      throw new NotFoundException('Invitación pendiente no encontrada');
+    }
+    return this.create(companyId, actorId, {
+      email: invitation.email,
+      name: invitation.name ?? undefined,
+      roleIds: invitation.role_ids,
+    });
+  }
+
   async revoke(companyId: string, invitationId: string) {
     const revoked = await this.repository.revoke(companyId, invitationId);
     if (!revoked) {

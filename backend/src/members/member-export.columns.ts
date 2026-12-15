@@ -6,6 +6,7 @@ export interface MemberExportRow {
   email: string;
   roles: string[] | null;
   status: string;
+  last_login_at?: string | Date | null;
 }
 
 export const MEMBER_EXPORT_COLUMNS: ExportColumn<MemberExportRow>[] = [
@@ -32,5 +33,12 @@ export const MEMBER_EXPORT_COLUMNS: ExportColumn<MemberExportRow>[] = [
     header: 'Estado',
     width: 14,
     value: (row) => (row.status === 'active' ? 'Activo' : 'Inactivo'),
+  },
+  {
+    id: 'last_login_at',
+    header: 'Último acceso',
+    width: 20,
+    value: (row) =>
+      row.last_login_at ? new Date(row.last_login_at).toISOString().slice(0, 16).replace('T', ' ') : 'Nunca',
   },
 ];

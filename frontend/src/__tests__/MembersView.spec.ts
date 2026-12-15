@@ -5,17 +5,38 @@ import { createPinia, setActivePinia } from 'pinia';
 import MembersView from '@/views/MembersView.vue';
 import { useAuthStore } from '@/stores/auth.store';
 
-const { mockGetMembers, mockGetRoles, mockPush } = vi.hoisted(() => ({
+const { mockGetMembers, mockGetRoles, mockPush, extra } = vi.hoisted(() => ({
   mockGetMembers: vi.fn(),
   mockGetRoles: vi.fn(),
   mockPush: vi.fn(),
+  extra: {
+    getSummary: vi.fn(),
+    updateMember: vi.fn(),
+    listInvitations: vi.fn(),
+    resendInvitation: vi.fn(),
+    getSnapshot: vi.fn(),
+  },
+}));
+
+vi.mock('@/services/invitation.service', () => ({
+  invitationService: {
+    list: extra.listInvitations,
+    resend: extra.resendInvitation,
+    revoke: vi.fn(),
+    create: vi.fn(),
+  },
+}));
+
+vi.mock('@/services/entitlement.service', () => ({
+  entitlementService: { getSnapshot: extra.getSnapshot },
 }));
 
 vi.mock('@/services/member.service', () => ({
   memberService: {
     getMembers: mockGetMembers,
+    getSummary: extra.getSummary,
     addMember: vi.fn(),
-    updateMember: vi.fn(),
+    updateMember: extra.updateMember,
     removeMember: vi.fn(),
     resetPassword: vi.fn(),
   },
@@ -94,6 +115,11 @@ beforeEach(() => {
   mockPush.mockClear();
 
   mockGetMembers.mockResolvedValue(pageOf([{ ...IVAN }]));
+  Object.values(extra).forEach((fn) => fn.mockReset());
+  extra.getSummary.mockRejectedValue(new Error('sin resumen'));
+  extra.listInvitations.mockResolvedValue({ success: true, data: [] });
+  extra.getSnapshot.mockRejectedValue(new Error('sin plan'));
+  extra.updateMember.mockResolvedValue({ success: true });
   mockGetRoles.mockResolvedValue(ROLES.map((r) => ({ ...r })));
 
   const authStore = useAuthStore();
@@ -184,5 +210,87 @@ describe('MembersView — cadena de datos (regresión)', () => {
     // Las filas viejas siguen ahí, pero el error ya es visible.
     expect(bodyText()).toContain('Iván Capote');
     expect(document.querySelector('.ui-table-error-banner')).not.toBeNull();
+  });
+});
+
+describe('MembersView — resumen, invitaciones y acceso rápido', () => {
+  const SUMMARY = { total: 5, active: 4, inactive: 1, temporaryPassword: 1, neverLoggedIn: 2 };
+  const SNAPSHOT = {
+    plan: null,
+    modules: [],
+    limits: [{ moduleCode: 'core.users', featureCode: 'max_active', limitValue: 5, period: 'none', isHard: true }],
+    overrides: [],
+    usage: [],
+    readOnly: false,
+    trialEndsAt: null,
+  };
+  const INVITATION = {
+    id: 'inv-1',
+    email: 'nuevo@acme.co',
+    name: 'Nuevo',
+    roles: ['Viewer'],
+    created_at: new Date(Date.now() - 3 * 86400000).toISOString(),
+    expires_at: new Date(Date.now() - 86400000).toISOString(),
+  };
+
+  it('muestra contadores, cupos del plan y avisos; un contador filtra por estado', async () => {
+    extra.getSummary.mockResolvedValue({ success: true, data: SUMMARY });
+    extra.getSnapshot.mockResolvedValue({ success: true, data: SNAPSHOT });
+    extra.listInvitations.mockResolvedValue({ success: true, data: [INVITATION] });
+    await mountView();
+
+    const summary = wrapper!.find('.members-summary');
+    expect(summary.text()).toContain('4Activos');
+    expect(summary.text()).toContain('1Invitaciones pendientes');
+    // 4 activos + 1 invitación pendiente = 5 de 5 cupos.
+    expect(summary.find('.seat-usage').text()).toContain('5 de 5');
+    expect(summary.find('.seat-usage').classes()).toContain('is-full');
+    expect(summary.text()).toContain('2 miembros todavía no han iniciado sesión.');
+
+    mockGetMembers.mockClear();
+    const inactive = summary.findAll('.summary-stat').find((b) => b.text().includes('Inactivos'))!;
+    await inactive.trigger('click');
+    await vi.advanceTimersByTimeAsync(400);
+    await flushPromises();
+
+    expect(inactive.attributes('aria-pressed')).toBe('true');
+    expect(mockGetMembers).toHaveBeenCalledWith(expect.objectContaining({ status: 'inactive' }));
+  });
+
+  it('marca invitaciones vencidas y permite reenviarlas', async () => {
+    extra.listInvitations.mockResolvedValue({ success: true, data: [INVITATION] });
+    extra.resendInvitation.mockResolvedValue({
+      success: true,
+      data: { email: INVITATION.email, emailSent: true },
+    });
+    await mountView();
+
+    const item = wrapper!.find('.pending-item');
+    expect(item.find('.pending-expiry').classes()).toContain('is-expired');
+    expect(item.text()).toContain('Venció hace 1 día');
+
+    await item.findAll('button').find((b) => b.text().includes('Reenviar'))!.trigger('click');
+    await flushPromises();
+
+    expect(extra.resendInvitation).toHaveBeenCalledWith('company-1', 'inv-1');
+    expect(extra.listInvitations).toHaveBeenCalledTimes(2);
+  });
+
+  it('marca la fila propia con "Tú", sin acciones, y muestra el último acceso', async () => {
+    mockGetMembers.mockResolvedValue(
+      pageOf([
+        { ...IVAN, id: 'admin-1', name: 'Admin' },
+        { ...IVAN, last_login_at: null },
+      ]),
+    );
+    await mountView();
+
+    const rows = Array.from(document.querySelectorAll('tbody tr'));
+    const own = rows.find((r) => r.textContent?.includes('Admin'))!;
+    const other = rows.find((r) => r.textContent?.includes('Iván Capote'))!;
+    expect(own.textContent).toContain('Tú');
+    expect(own.querySelector('.row-actions')).toBeNull();
+    expect(other.querySelector('.row-actions')).not.toBeNull();
+    expect(other.textContent).toContain('Nunca ha ingresado');
   });
 });

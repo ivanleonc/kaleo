@@ -1,6 +1,6 @@
 import { apiClient } from '@/api/axios';
 import { fetchExportFile, type ExportedFile, type ExportFormat } from '@/api/export';
-import type { MembersResponse, CreateMemberResponse, CreateMemberPayload, UpdateMemberPayload, AttachMemberPayload, UserSearchResult, MemberCompany, MemberBranch } from '@/types/member';
+import type { MembersSummary, MembersResponse, CreateMemberResponse, CreateMemberPayload, UpdateMemberPayload, AttachMemberPayload, UserSearchResult, MemberCompany, MemberBranch } from '@/types/member';
 
 /** Header por request para operar sobre una empresa distinta a la activa. */
 function companyHeaders(companyId: string) {
@@ -18,6 +18,11 @@ export const memberService = {
     sortDir?: 'asc' | 'desc';
   }): Promise<MembersResponse> {
     const response = await apiClient.get<MembersResponse>('/companies/users', { params });
+    return response.data;
+  },
+
+  async getSummary(): Promise<{ success: boolean; data: MembersSummary }> {
+    const response = await apiClient.get<{ success: boolean; data: MembersSummary }>('/companies/users/summary');
     return response.data;
   },
 

@@ -29,6 +29,18 @@ export const invitationService = {
     return response.data;
   },
 
+  async resend(
+    companyId: string,
+    invitationId: string,
+  ): Promise<{ success: boolean; message: string; data: { email: string; emailSent: boolean } }> {
+    const response = await apiClient.post(
+      `/companies/users/invitations/${invitationId}/resend`,
+      {},
+      companyHeaders(companyId),
+    );
+    return response.data;
+  },
+
   async revoke(companyId: string, invitationId: string): Promise<{ success: boolean; message: string }> {
     const response = await apiClient.delete(
       `/companies/users/invitations/${invitationId}`,

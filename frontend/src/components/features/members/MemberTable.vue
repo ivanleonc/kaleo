@@ -25,7 +25,10 @@
       <div class="user-cell">
         <UiAvatar :src="row.avatar_url" :name="row.name" size="sm" />
         <div class="user-cell-text">
-          <span class="font-medium truncate" :title="row.name">{{ row.name }}</span>
+          <span class="user-cell-name">
+            <span class="font-medium truncate" :title="row.name">{{ row.name }}</span>
+            <UiBadge v-if="row.id === currentUserId" variant="info" size="sm">Tú</UiBadge>
+          </span>
           <span v-if="row.position" class="user-cell-sub truncate" :title="row.position">
             {{ row.position }}
           </span>
@@ -61,9 +64,21 @@
       />
     </template>
 
-    <!-- Celda: menú de acciones -->
+    <!-- Celda: último acceso -->
+    <template #cell-last_login_at="{ row }">
+      <span
+        v-if="row.last_login_at"
+        class="last-login"
+        :title="formatDateTime(row.last_login_at)"
+      >
+        {{ formatRelativeTime(row.last_login_at) }}
+      </span>
+      <span v-else class="last-login is-never">Nunca ha ingresado</span>
+    </template>
+
+    <!-- Celda: menú de acciones (no sobre uno mismo: el backend tampoco lo permite) -->
     <template #cell-actions="{ row }">
-      <div class="row-actions" v-permission="Permissions.USERS.UPDATE">
+      <div v-if="row.id !== currentUserId" class="row-actions" v-permission="Permissions.USERS.UPDATE">
         <UiActionMenu
           label="Acciones del miembro"
           :trigger-label="`Acciones para ${row.name}`"
@@ -71,6 +86,11 @@
           <UiDropdownItem @click="emit('edit', row)">
             <IconPencil :size="14" stroke-width="1.8" />
             <span>Editar</span>
+          </UiDropdownItem>
+          <UiDropdownItem @click="emit('toggle-status', row)">
+            <IconUserCheck v-if="row.status === 'inactive'" :size="14" stroke-width="1.8" />
+            <IconUserOff v-else :size="14" stroke-width="1.8" />
+            <span>{{ row.status === 'inactive' ? 'Reactivar acceso' : 'Desactivar acceso' }}</span>
           </UiDropdownItem>
           <UiDropdownItem @click="emit('reset-password', row)" v-permission="Permissions.USERS.UPDATE">
             <IconKey :size="14" stroke-width="1.8" />
@@ -116,6 +136,7 @@ import MemberStatusBadge from './MemberStatusBadge.vue';
 import { Permissions } from '@/constants/permissions';
 import type { Member } from '@/types/member';
 import type { AppFeatures } from '@/composables/useAppTable';
+import { formatDateTime, formatRelativeTime } from '@/utils/date';
 import {
   IconCrown,
   IconPencil,
@@ -123,6 +144,8 @@ import {
   IconTrash,
   IconUsers,
   IconBuildingCommunity,
+  IconUserCheck,
+  IconUserOff,
 } from '@tabler/icons-vue';
 
 defineProps<{
@@ -132,6 +155,8 @@ defineProps<{
   errorTitle?: string;
   emptyTitle?: string;
   emptyDescription?: string;
+  /** Id del usuario actual: se marca con "Tú" y no tiene acciones. */
+  currentUserId?: string | null;
 }>();
 
 const emit = defineEmits<{
@@ -140,12 +165,31 @@ const emit = defineEmits<{
   delete: [member: Member];
   'reset-password': [member: Member];
   'manage-companies': [member: Member];
+  'toggle-status': [member: Member];
 }>();
 
 const isOwnerRole = (role: string) => role === 'Owner' || role === 'owner';
 </script>
 
 <style scoped>
+.user-cell-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.last-login {
+  font-size: var(--text-sm);
+  color: var(--text-main);
+  white-space: nowrap;
+}
+
+.last-login.is-never {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
 .roles-cell {
   display: flex;
   gap: var(--space-1);

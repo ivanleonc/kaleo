@@ -38,12 +38,13 @@ describe('useTableView — visibilidad de columnas', () => {
       'email',
       'roles',
       'status',
+      'last_login_at',
     ]);
 
     table.getColumn('email')?.toggleVisibility(false);
     await nextTick();
 
-    expect(visibleColumnIds.value).toEqual(['name', 'roles', 'status']);
+    expect(visibleColumnIds.value).toEqual(['name', 'roles', 'status', 'last_login_at']);
 
     const stored = JSON.parse(
       localStorage.getItem(STORAGE_KEYS.tableColumns('members-test')) ?? '{}',
@@ -61,7 +62,7 @@ describe('useTableView — visibilidad de columnas', () => {
       columnVisibilityKey: 'members-test',
     });
 
-    expect(visibleColumnIds.value).toEqual(['name', 'status']);
+    expect(visibleColumnIds.value).toEqual(['name', 'status', 'last_login_at']);
   });
 
   it('ignora un estado guardado que oculta todas las columnas', () => {

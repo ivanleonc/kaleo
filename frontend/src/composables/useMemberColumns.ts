@@ -18,6 +18,11 @@ export function useMemberColumns(): AppColumnDef<Member>[] {
       meta: { label: 'Rol' },
     }),
     memberColumnHelper.accessor('status', { header: 'Estado', meta: { label: 'Estado' } }),
+    memberColumnHelper.accessor((m) => m.last_login_at ?? '', {
+      id: 'last_login_at',
+      header: 'Último acceso',
+      meta: { label: 'Último acceso' },
+    }),
     memberColumnHelper.display({
       id: 'actions',
       header: '',

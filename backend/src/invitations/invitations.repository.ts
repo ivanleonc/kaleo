@@ -277,6 +277,28 @@ export class InvitationsRepository {
     });
   }
 
+  /** Invitación pendiente con sus roles (para reenviarla con los mismos datos). */
+  async findPendingById(
+    companyId: string,
+    invitationId: string,
+  ): Promise<{ id: string; email: string; name: string | null; role_ids: string[] } | undefined> {
+    this.assertCompany(companyId);
+    return withTenantTransaction(this.dataSource, this.tenantContext, async (queryRunner) =>
+      rows<{ id: string; email: string; name: string | null; role_ids: string[] }>(
+        await queryRunner.query(
+          `SELECT i.id, i.email, i.name,
+                  COALESCE(array_agg(ir.role_id) FILTER (WHERE ir.role_id IS NOT NULL), '{}') AS role_ids
+           FROM invitations i
+           LEFT JOIN invitation_roles ir
+             ON ir.invitation_id = i.id AND ir.company_id = i.company_id
+           WHERE i.company_id = $1 AND i.id = $2 AND i.status = 'pending'
+           GROUP BY i.id`,
+          [companyId, invitationId],
+        ),
+      )[0],
+    );
+  }
+
   async revoke(companyId: string, invitationId: string): Promise<boolean> {
     this.assertCompany(companyId);
     return withTenantTransaction(this.dataSource, this.tenantContext, async (queryRunner) => {
