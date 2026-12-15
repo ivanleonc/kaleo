@@ -72,6 +72,8 @@ export interface BranchRow {
   manager_user_id?: string | null;
   manager_name?: string | null;
   timezone?: string | null;
+  /** Miembros activos asignados a la sede. */
+  members_count?: number;
   created_at: string;
   updated_at: string;
 }

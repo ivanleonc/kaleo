@@ -3,13 +3,13 @@
     <div class="branches-container">
       <UiPageHeader
         title="Sedes"
-        subtitle="Gestiona las ubicaciones de tu empresa."
+        subtitle="Ubicaciones de tu empresa y quién trabaja en cada una."
       >
         <template #actions>
           <UiTableColumnMenu :table="branchTable" />
           <UiExportMenu :fetcher="exportBranches" />
           <UiButton v-permission="Permissions.BRANCHES.CREATE" @click="openCreateModal" width="auto">
-            <IconPlus :size="16" /> Nueva Sede
+            <IconPlus :size="16" /> Nueva sede
           </UiButton>
         </template>
       </UiPageHeader>
@@ -28,6 +28,8 @@
           @edit="openEditModal"
           @delete="openDeleteModal"
           @toggle-active="handleToggleActive"
+          @view-team="openTeamModal"
+          @make-main="makeMain"
         >
           <template #empty-action>
             <UiButton
@@ -44,7 +46,7 @@
               width="auto"
               @click="openCreateModal"
             >
-              <IconPlus :size="16" /> Nueva Sede
+              <IconPlus :size="16" /> Nueva sede
             </UiButton>
           </template>
         </BranchTable>
@@ -128,7 +130,8 @@
             <UiSwitch
               v-model="isMainBranch"
               label="Sede principal"
-              description="Identifica esta sede como la ubicación principal de la empresa."
+              :disabled="mainLocked"
+              :description="mainSwitchHint"
             />
           </div>
         </UiFormSection>
@@ -145,7 +148,34 @@
       @confirm="confirmDelete"
     >
       ¿Estás seguro de que deseas eliminar la sede <strong>{{ deletingBranch?.name }}</strong>?
+      Esta acción no se puede deshacer.
     </UiConfirmDialog>
+
+    <!-- Sede que no se puede eliminar todavía: explica por qué y ofrece el arreglo -->
+    <UiConfirmDialog
+      v-model="isBlockedDeleteOpen"
+      title="Todavía no puedes eliminar esta sede"
+      variant="primary"
+      :confirm-label="blockedDelete?.reason === 'team' ? 'Gestionar equipo' : 'Entendido'"
+      @confirm="resolveBlockedDelete"
+    >
+      <template v-if="blockedDelete?.reason === 'main'">
+        <strong>{{ blockedDelete.branch.name }}</strong> es la sede principal. Marca otra sede como
+        principal y luego podrás eliminarla.
+      </template>
+      <template v-else-if="blockedDelete">
+        <strong>{{ blockedDelete.branch.name }}</strong> tiene
+        {{ blockedDelete.branch.members_count === 1 ? '1 persona asignada' : `${blockedDelete.branch.members_count} personas asignadas` }}.
+        Quítalas del equipo de la sede o asígnalas a otra antes de eliminarla.
+      </template>
+    </UiConfirmDialog>
+
+    <BranchTeamModal
+      v-model="isTeamModalOpen"
+      :branch="teamBranch"
+      :can-edit="canEditTeam"
+      @saved="onTeamSaved"
+    />
   </AuthenticatedLayout>
 </template>
 
@@ -177,6 +207,7 @@ import UiTimezoneSelect from '@/components/ui/UiTimezoneSelect.vue';
 import UiTableColumnMenu from '@/components/ui/UiTableColumnMenu.vue';
 import UiExportMenu from '@/components/ui/UiExportMenu.vue';
 import BranchTable from '@/components/features/branches/BranchTable.vue';
+import BranchTeamModal from '@/components/features/branches/BranchTeamModal.vue';
 import { branchService } from '@/services/branch.service';
 import type { ExportFormat } from '@/api/export';
 import { useToast } from '@/composables/useToast';
@@ -200,7 +231,7 @@ const LIST_QUERY: ListQueryConfig = {
   },
   defaultLimit: 20,
   allowedLimits: PAGE_SIZES,
-  sortable: ['name', 'location', 'contact', 'status'],
+  sortable: ['name', 'location', 'contact', 'members', 'status'],
 };
 
 const route = useRoute();
@@ -386,8 +417,27 @@ const resetForm = () => {
   form.name = ''; form.address = ''; form.city = ''; form.state = '';
   form.country = ''; form.postal_code = ''; form.phone = ''; form.email = '';
   form.code = ''; form.manager_user_id = ''; form.timezone = '';
-  form.is_main_flag = 'no';
+  // La primera sede de la empresa queda como principal (el backend lo aplica igual).
+  form.is_main_flag = isFirstBranch.value ? 'yes' : 'no';
 };
+
+/** No hay ninguna sede todavía (sin filtros activos que lo oculten). */
+const isFirstBranch = computed(() => branchStore.total === 0 && !hasActiveFilters.value);
+
+/** La principal no se desmarca: se cambia marcando otra. */
+const mainLocked = computed(() =>
+  editingBranch.value ? Boolean(editingBranch.value.is_main) : isFirstBranch.value,
+);
+
+const mainSwitchHint = computed(() => {
+  if (editingBranch.value?.is_main) {
+    return 'Es la sede principal. Para cambiarla, marca otra sede como principal.';
+  }
+  if (!editingBranch.value && isFirstBranch.value) {
+    return 'Es tu primera sede, así que será la principal.';
+  }
+  return 'Ubicación predeterminada de la empresa. Solo puede haber una.';
+});
 
 const openCreateModal = () => {
   editingBranch.value = null;
@@ -436,6 +486,7 @@ const handleSubmit = async () => {
         timezone: emptyToUndefined(form.timezone),
         is_main: form.is_main_flag === 'yes',
       });
+      if (form.is_main_flag === 'yes' && !editingBranch.value.is_main) await branchStore.fetchBranches();
       toast.success('Sede actualizada correctamente');
     } else {
       await branchStore.createBranch({
@@ -450,7 +501,10 @@ const handleSubmit = async () => {
         code: emptyToUndefined(form.code),
         manager_user_id: emptyToUndefined(form.manager_user_id),
         timezone: emptyToUndefined(form.timezone),
+        is_main: form.is_main_flag === 'yes',
       });
+      // Marcar una nueva principal cambia otra fila: recarga la lista.
+      if (form.is_main_flag === 'yes') await branchStore.fetchBranches();
       toast.success('Sede creada correctamente');
     }
     isFormModalOpen.value = false;
@@ -464,10 +518,59 @@ const deleteModal = useModal<Branch>();
 const isDeleteModalOpen = deleteModal.isOpen;
 const deletingBranch = deleteModal.target;
 
+const blockedDelete = ref<{ branch: Branch; reason: 'main' | 'team' } | null>(null);
+const isBlockedDeleteOpen = ref(false);
+
 const openDeleteModal = (branch: Branch) => {
+  // Se explica antes de intentar: el backend lo rechazaría igual.
+  if (branch.is_main || (branch.members_count ?? 0) > 0) {
+    blockedDelete.value = { branch, reason: branch.is_main ? 'main' : 'team' };
+    isBlockedDeleteOpen.value = true;
+    return;
+  }
   branchStore.error = null;
   deleteModal.open(branch);
 };
+
+function resolveBlockedDelete() {
+  const target = blockedDelete.value;
+  isBlockedDeleteOpen.value = false;
+  if (target?.reason === 'team') openTeamModal(target.branch);
+}
+
+// --- EQUIPO DE LA SEDE ---
+const isTeamModalOpen = ref(false);
+const teamBranch = ref<Branch | null>(null);
+const canEditTeam = computed(
+  () =>
+    authStore.hasPermission(Permissions.BRANCHES.UPDATE) &&
+    authStore.hasPermission(Permissions.USERS.UPDATE),
+);
+
+function openTeamModal(branch: Branch) {
+  teamBranch.value = branch;
+  isTeamModalOpen.value = true;
+}
+
+async function onTeamSaved(count: number) {
+  toast.success(
+    count === 0
+      ? `${teamBranch.value?.name} quedó sin personas asignadas`
+      : `Equipo de ${teamBranch.value?.name}: ${count === 1 ? '1 persona' : `${count} personas`}`,
+  );
+  await branchStore.fetchBranches().catch(() => {});
+}
+
+// --- SEDE PRINCIPAL ---
+async function makeMain(branch: Branch) {
+  try {
+    await branchStore.updateBranch(branch.id, { is_main: true });
+    await branchStore.fetchBranches();
+    toast.success(`${branch.name} ahora es la sede principal`);
+  } catch (err) {
+    toast.error(apiErrorMessage(err, 'No se pudo cambiar la sede principal'));
+  }
+}
 
 const confirmDelete = async () => {
   if (!deletingBranch.value) return;

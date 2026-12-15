@@ -48,9 +48,23 @@
         <span v-if="row.phone || row.email">{{ row.phone || row.email }}</span>
         <span v-else class="text-muted">Sin contacto</span>
         <span v-if="row.manager_name" class="user-cell-sub truncate" :title="row.manager_name">
-          Resp: {{ row.manager_name }}
+          Responsable: {{ row.manager_name }}
         </span>
+        <span v-else class="user-cell-sub text-muted">Sin responsable</span>
       </div>
+    </template>
+
+    <!-- Celda: equipo asignado -->
+    <template #cell-members="{ row }">
+      <button
+        type="button"
+        class="team-link"
+        :aria-label="`Ver el equipo de ${row.name}`"
+        @click="emit('view-team', row)"
+      >
+        <IconUsers :size="14" aria-hidden="true" />
+        {{ teamLabel(row.members_count ?? 0) }}
+      </button>
     </template>
 
     <!-- Celda: estado activa/inactiva -->
@@ -71,7 +85,16 @@
             <IconPencil :size="14" stroke-width="1.8" />
             <span>Editar</span>
           </UiDropdownItem>
-          <UiDropdownItem @click="emit('toggle-active', row)">
+          <UiDropdownItem @click="emit('view-team', row)">
+            <IconUsers :size="14" stroke-width="1.8" />
+            <span>Equipo de la sede</span>
+          </UiDropdownItem>
+          <UiDropdownItem v-if="!row.is_main && row.is_active" @click="emit('make-main', row)">
+            <IconStar :size="14" stroke-width="1.8" />
+            <span>Marcar como principal</span>
+          </UiDropdownItem>
+          <!-- La principal no se desactiva: primero hay que elegir otra. -->
+          <UiDropdownItem v-if="!row.is_main" @click="emit('toggle-active', row)">
             <IconSwitchHorizontal :size="14" stroke-width="1.8" />
             <span>{{ row.is_active ? 'Desactivar' : 'Activar' }}</span>
           </UiDropdownItem>
@@ -114,6 +137,8 @@ import {
   IconPencil,
   IconTrash,
   IconSwitchHorizontal,
+  IconUsers,
+  IconStar,
 } from '@tabler/icons-vue';
 
 defineProps<{
@@ -130,10 +155,39 @@ const emit = defineEmits<{
   edit: [branch: Branch];
   delete: [branch: Branch];
   'toggle-active': [branch: Branch];
+  'view-team': [branch: Branch];
+  'make-main': [branch: Branch];
 }>();
+
+const teamLabel = (count: number) =>
+  count === 0 ? 'Sin asignar' : count === 1 ? '1 persona' : `${count} personas`;
 </script>
 
 <style scoped>
+.team-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 2px var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-main);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.team-link:hover {
+  border-color: var(--border);
+  background: var(--bg-app);
+}
+
+.team-link:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
 .branch-avatar {
   width: 32px;
   height: 32px;

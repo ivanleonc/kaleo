@@ -19,6 +19,11 @@ export function useBranchColumns(): AppColumnDef<Branch>[] {
       header: 'Contacto',
       meta: { label: 'Contacto' },
     }),
+    branchColumnHelper.accessor((b) => b.members_count ?? 0, {
+      id: 'members',
+      header: 'Equipo',
+      meta: { label: 'Equipo' },
+    }),
     branchColumnHelper.accessor('is_active', {
       id: 'status',
       header: 'Estado',

@@ -57,9 +57,20 @@ export class BranchService {
   async createBranch(companyId: string, data: {
     name: string; address?: string; city?: string; state?: string;
     country?: string; postal_code?: string; phone?: string; email?: string;
-    code?: string; manager_user_id?: string; timezone?: string;
+    code?: string; manager_user_id?: string; timezone?: string; is_main?: boolean;
   }) {
     return this.branchRepository.create(companyId, data);
+  }
+
+  async getBranchMembers(companyId: string, branchId: string) {
+    await this.assertBranchInScope(companyId, branchId);
+    return this.branchRepository.findMembers(branchId, companyId);
+  }
+
+  async setBranchMembers(companyId: string, branchId: string, userIds: string[]) {
+    await this.assertBranchInScope(companyId, branchId);
+    const count = await this.branchRepository.setMembers(branchId, companyId, userIds);
+    return { count };
   }
 
   async updateBranch(companyId: string, branchId: string, data: {

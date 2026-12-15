@@ -1,8 +1,9 @@
-import { Controller, Get, Post, Patch, Delete, Body, Param, Headers, Query, ParseUUIDPipe, HttpCode, HttpStatus, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Put, Patch, Delete, Body, Param, Headers, Query, ParseUUIDPipe, HttpCode, HttpStatus, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiResponse, ApiParam, ApiHeader } from '@nestjs/swagger';
 import { BranchService } from './branches.service.js';
 import { CreateBranchDto } from './dto/create-branch.dto.js';
 import { UpdateBranchDto } from './dto/update-branch.dto.js';
+import { SetBranchMembersDto } from './dto/set-branch-members.dto.js';
 import { PermissionsGuard } from '../common/guards/permissions.guard.js';
 import { RequirePermissions } from '../common/decorators/permissions.decorator.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
@@ -104,6 +105,39 @@ export class BranchController {
   ) {
     const branch = await this.branchService.updateBranch(companyId, branchId, dto);
     return Ok(branch, 'Sede actualizada exitosamente');
+  }
+
+  @Get(':branchId/members')
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions('core.branches.read', 'core.users.read')
+  @ApiOperation({ summary: 'Equipo de la sede', description: 'Miembros activos asignados a la sede, con sus roles.' })
+  @ApiHeader({ name: 'x-company-id', description: 'UUID de la empresa activa', required: true })
+  @ApiParam({ name: 'branchId', description: 'UUID de la sede' })
+  async getBranchMembers(
+    @Headers('x-company-id') companyId: string,
+    @Param('branchId', ParseUUIDPipe) branchId: string,
+  ) {
+    return Ok(await this.branchService.getBranchMembers(companyId, branchId));
+  }
+
+  @Put(':branchId/members')
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions('core.branches.update', 'core.users.update')
+  @Audit({ entityType: 'Branch', idParam: 'branchId', skipDiff: true })
+  @ApiOperation({
+    summary: 'Definir el equipo de la sede',
+    description: 'Reemplaza los miembros asignados a la sede. Sin Owner/Admin, un miembro con sedes asignadas solo ve datos de esas sedes.',
+  })
+  @ApiHeader({ name: 'x-company-id', description: 'UUID de la empresa activa', required: true })
+  @ApiParam({ name: 'branchId', description: 'UUID de la sede' })
+  @ApiResponse({ status: 409, description: 'Algún usuario no es miembro activo' })
+  async setBranchMembers(
+    @Headers('x-company-id') companyId: string,
+    @Param('branchId', ParseUUIDPipe) branchId: string,
+    @Body() dto: SetBranchMembersDto,
+  ) {
+    const result = await this.branchService.setBranchMembers(companyId, branchId, dto.userIds);
+    return Ok(result, 'Equipo de la sede actualizado');
   }
 
   @Delete(':branchId')

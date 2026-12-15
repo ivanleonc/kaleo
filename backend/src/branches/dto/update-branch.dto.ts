@@ -8,8 +8,4 @@ export class UpdateBranchDto extends PartialType(CreateBranchDto) {
   @IsBoolean()
   is_active?: boolean;
 
-  @ApiPropertyOptional({ example: true, description: 'Marcar como sede principal (solo una por empresa)' })
-  @IsOptional()
-  @IsBoolean()
-  is_main?: boolean;
 }

@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsNotEmpty, IsString, IsOptional, IsEmail, IsUUID, MaxLength } from 'class-validator';
+import { IsBoolean, IsNotEmpty, IsString, IsOptional, IsEmail, IsUUID, MaxLength } from 'class-validator';
 
 export class CreateBranchDto {
   @ApiProperty({ example: 'Sede Principal', description: 'Nombre de la sede' })
@@ -66,4 +66,9 @@ export class CreateBranchDto {
   @IsString()
   @MaxLength(50)
   timezone?: string;
+
+  @ApiPropertyOptional({ example: true, description: 'Marcar como sede principal (solo una por empresa)' })
+  @IsOptional()
+  @IsBoolean()
+  is_main?: boolean;
 }

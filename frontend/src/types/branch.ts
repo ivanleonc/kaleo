@@ -15,6 +15,8 @@ export interface Branch {
   manager_user_id?: string | null;
   manager_name?: string | null;
   timezone?: string | null;
+  /** Miembros activos asignados a la sede. */
+  members_count?: number;
   created_at: string;
   updated_at: string;
 }
@@ -31,6 +33,16 @@ export interface CreateBranchPayload {
   code?: string;
   manager_user_id?: string;
   timezone?: string;
+  is_main?: boolean;
+}
+
+/** Miembro del equipo de una sede (`GET /companies/branches/:id/members`). */
+export interface BranchMember {
+  user_id: string;
+  name: string | null;
+  email: string;
+  avatar_url: string | null;
+  roles: string[];
 }
 
 export interface UpdateBranchPayload {
