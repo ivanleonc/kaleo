@@ -71,6 +71,8 @@ export class InvitationsRepository {
       tokenHash: string;
       expiresAt: Date;
       roleIds: string[];
+      /** Sedes que recibirá al aceptar. */
+      branchIds?: string[];
     },
     onCreated?: (
       queryRunner: QueryRunner,
@@ -111,6 +113,17 @@ export class InvitationsRepository {
            VALUES ${values}
            ON CONFLICT DO NOTHING`,
           [input.companyId, invitation.id, ...input.roleIds],
+        );
+      }
+
+      const branchIds = [...new Set(input.branchIds ?? [])];
+      if (branchIds.length > 0) {
+        await queryRunner.query(
+          `INSERT INTO invitation_branches (company_id, invitation_id, branch_id)
+           SELECT $1, $2, b.id FROM branches b
+           WHERE b.company_id = $1 AND b.id = ANY($3::uuid[]) AND b.deleted_at IS NULL
+           ON CONFLICT DO NOTHING`,
+          [input.companyId, invitation.id, branchIds],
         );
       }
 
@@ -188,6 +201,7 @@ export class InvitationsRepository {
       user = created[0]!;
 
       await upsertMembershipWithRoles(queryRunner, user.id, input.companyId, input.roleIds);
+      await applyInvitationBranches(queryRunner, input.invitationId, input.companyId, user.id);
       await queryRunner.query(
         `UPDATE invitations SET accepted_by = $1 WHERE id = $2 AND company_id = $3`,
         [user.id, input.invitationId, input.companyId],
@@ -226,6 +240,7 @@ export class InvitationsRepository {
 
       if (!alreadyMember) {
         await upsertMembershipWithRoles(queryRunner, input.userId, input.companyId, input.roleIds);
+        await applyInvitationBranches(queryRunner, input.invitationId, input.companyId, input.userId);
       }
     });
 
@@ -281,13 +296,18 @@ export class InvitationsRepository {
   async findPendingById(
     companyId: string,
     invitationId: string,
-  ): Promise<{ id: string; email: string; name: string | null; role_ids: string[] } | undefined> {
+  ): Promise<PendingInvitationDetail | undefined> {
     this.assertCompany(companyId);
     return withTenantTransaction(this.dataSource, this.tenantContext, async (queryRunner) =>
-      rows<{ id: string; email: string; name: string | null; role_ids: string[] }>(
+      rows<PendingInvitationDetail>(
         await queryRunner.query(
           `SELECT i.id, i.email, i.name,
-                  COALESCE(array_agg(ir.role_id) FILTER (WHERE ir.role_id IS NOT NULL), '{}') AS role_ids
+                  COALESCE(array_agg(DISTINCT ir.role_id) FILTER (WHERE ir.role_id IS NOT NULL), '{}') AS role_ids,
+                  COALESCE(
+                    (SELECT array_agg(ib.branch_id) FROM invitation_branches ib
+                     WHERE ib.company_id = i.company_id AND ib.invitation_id = i.id),
+                    '{}'
+                  ) AS branch_ids
            FROM invitations i
            LEFT JOIN invitation_roles ir
              ON ir.invitation_id = i.id AND ir.company_id = i.company_id
@@ -312,4 +332,32 @@ export class InvitationsRepository {
       return updated.length > 0;
     });
   }
+}
+
+export interface PendingInvitationDetail {
+  id: string;
+  email: string;
+  name: string | null;
+  role_ids: string[];
+  branch_ids: string[];
+}
+
+/** Copia las sedes de la invitación a la membership recién creada. */
+async function applyInvitationBranches(
+  queryRunner: QueryRunner,
+  invitationId: string,
+  companyId: string,
+  userId: string,
+): Promise<void> {
+  await queryRunner.query(
+    `INSERT INTO membership_branches (company_id, membership_id, branch_id)
+     SELECT ib.company_id, m.id, ib.branch_id
+     FROM invitation_branches ib
+     INNER JOIN memberships m ON m.company_id = ib.company_id AND m.user_id = $3
+     INNER JOIN branches b
+       ON b.id = ib.branch_id AND b.company_id = ib.company_id AND b.deleted_at IS NULL
+     WHERE ib.invitation_id = $1 AND ib.company_id = $2
+     ON CONFLICT DO NOTHING`,
+    [invitationId, companyId, userId],
+  );
 }

@@ -58,6 +58,21 @@ describe('frases de auditoría', () => {
     expect(auditCategory(log({ action: 'POST /api/roles', category: 'security' }))).toBe('security');
   });
 
+  it('resume las importaciones masivas', () => {
+    const event = describeAuditEvent(
+      log({
+        action: 'DATA_IMPORTED',
+        category: 'company',
+        new_values: { resourceLabel: 'Sedes', fileName: 'sedes.xlsx', created: 3, updated: 1, skipped: 0, failed: 2 },
+      }),
+    );
+    expect(event).toMatchObject({ verb: 'importó', tone: 'update' });
+    expect(auditSentence(log({ action: 'DATA_IMPORTED', new_values: { resourceLabel: 'Sedes', created: 1 } }))).toBe(
+      'Ana importó sedes: 1 creado',
+    );
+    expect(event.object).toBe('sedes (sedes.xlsx): 3 creados, 1 actualizado, 2 con error');
+  });
+
   it('marca consultas, exportaciones y fallos', () => {
     const read = describeAuditEvent(log({ action: 'GET /api/roles' }));
     expect(read).toMatchObject({ isRead: true, tone: 'read', verb: 'consultó los roles', object: null });

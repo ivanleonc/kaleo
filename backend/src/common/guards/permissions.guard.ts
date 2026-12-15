@@ -13,6 +13,33 @@ function legacyPermission(code: string): string | null {
   return match ? `${match[1]}:${match[2]}` : null;
 }
 
+/** Usuario autenticado tal como lo deja la estrategia JWT en `request.user`. */
+export interface PermissionSubject {
+  permissions?: string[];
+  roles?: string[];
+  companyPermissions?: Record<string, string[]>;
+  companyRoles?: Record<string, string[]>;
+  isSuperAdmin?: boolean;
+}
+
+/**
+ * Misma regla que el guard, para chequeos que dependen de datos de la
+ * petición (ej: el recurso de una importación): Owner y super-admin pasan.
+ */
+export function userHasPermission(
+  user: PermissionSubject | undefined,
+  companyId: string | undefined,
+  permission: string,
+): boolean {
+  if (!user) return false;
+  const roles = companyId ? (user.companyRoles?.[companyId] ?? []) : (user.roles ?? []);
+  if (roles.includes(SystemRoles.OWNER) || user.isSuperAdmin === true) return true;
+  const granted = companyId ? (user.companyPermissions?.[companyId] ?? []) : (user.permissions ?? []);
+  if (granted.includes(permission)) return true;
+  const legacy = legacyPermission(permission);
+  return legacy !== null && granted.includes(legacy);
+}
+
 @Injectable()
 export class PermissionsGuard implements CanActivate {
   constructor(private reflector: Reflector) {}

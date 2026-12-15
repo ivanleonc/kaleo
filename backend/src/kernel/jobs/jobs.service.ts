@@ -23,6 +23,7 @@ type QueryExecutor = { query(sql: string, parameters?: any[]): Promise<any> };
 export class JobsService {
   private readonly logger = new Logger(JobsService.name);
   private readonly handlers = new Map<string, JobHandler>();
+  private readonly timeouts = new Map<string, number>();
   private readonly workerId = randomUUID();
 
   constructor(
@@ -35,8 +36,17 @@ export class JobsService {
     return this.authDataSource ?? this.dataSource;
   }
 
-  registerHandler(queue: string, handler: JobHandler): void {
+  /**
+   * `timeoutMs` amplía el límite por defecto (60 s) para colas largas, como
+   * las importaciones masivas. Debe quedar por debajo del lock vencido.
+   */
+  registerHandler(queue: string, handler: JobHandler, options: { timeoutMs?: number } = {}): void {
     this.handlers.set(queue, handler);
+    if (options.timeoutMs) {
+      this.timeouts.set(queue, Math.min(options.timeoutMs, STALE_LOCK_MINUTES * 60_000 - 30_000));
+    } else {
+      this.timeouts.delete(queue);
+    }
   }
 
   async enqueue(input: JobInput, queryRunner?: QueryRunner): Promise<string> {
@@ -115,9 +125,10 @@ export class JobsService {
               execute,
             ),
             job.id,
+            this.timeouts.get(job.queue),
           );
         } else {
-          await this.withTimeout(execute(), job.id);
+          await this.withTimeout(execute(), job.id, this.timeouts.get(job.queue));
         }
         await db.query(
           `UPDATE jobs
@@ -161,7 +172,11 @@ export class JobsService {
     return claimed.length;
   }
 
-  private async withTimeout<T>(promise: Promise<T>, jobId: string): Promise<T> {
+  private async withTimeout<T>(
+    promise: Promise<T>,
+    jobId: string,
+    timeoutMs: number = JOB_TIMEOUT_MS,
+  ): Promise<T> {
     let timer: NodeJS.Timeout | undefined;
 
     try {
@@ -169,8 +184,8 @@ export class JobsService {
         promise,
         new Promise<never>((_, reject) => {
           timer = setTimeout(
-            () => reject(new Error(`Job ${jobId} excedió ${JOB_TIMEOUT_MS / 1000}s`)),
-            JOB_TIMEOUT_MS,
+            () => reject(new Error(`Job ${jobId} excedió ${Math.round(timeoutMs / 1000)}s`)),
+            timeoutMs,
           );
           timer.unref?.();
         }),

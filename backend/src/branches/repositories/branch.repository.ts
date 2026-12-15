@@ -349,6 +349,22 @@ export class BranchRepository {
     });
   }
 
+  async findAssignments(companyId: string): Promise<Array<{ user_id: string; branch_id: string }>> {
+    this.assertCompany(companyId);
+    return withTenantTransaction(this.dataSource, this.tenantContext, async (queryRunner) =>
+      rows<{ user_id: string; branch_id: string }>(await queryRunner.query(
+        `SELECT m.user_id, mb.branch_id
+         FROM membership_branches mb
+         INNER JOIN memberships m
+           ON m.id = mb.membership_id AND m.company_id = mb.company_id
+         INNER JOIN branches b
+           ON b.id = mb.branch_id AND b.company_id = mb.company_id AND b.deleted_at IS NULL
+         WHERE mb.company_id = $1`,
+        [companyId],
+      )),
+    );
+  }
+
   /** Miembros activos asignados a la sede, con sus roles. */
   async findMembers(branchId: string, companyId: string): Promise<BranchMemberRow[]> {
     this.assertCompany(companyId);

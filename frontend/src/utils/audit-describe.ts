@@ -80,7 +80,26 @@ const DOMAIN_VERBS: Record<string, string> = {
   EMAIL_VERIFIED: 'verificó su correo',
   EMAIL_CHANGE_REQUESTED: 'pidió cambiar su correo',
   EMAIL_CHANGE_CONFIRMED: 'confirmó su nuevo correo',
+  DATA_IMPORTED: 'importó',
 };
+
+/** "Sedes (sedes.xlsx): 3 creados, 1 actualizado" a partir del resumen auditado. */
+function importObject(values: Record<string, unknown> | null | undefined): string {
+  const v = values ?? {};
+  const count = (key: string, one: string, many: string) => {
+    const n = Number(v[key] ?? 0);
+    return n > 0 ? `${n} ${n === 1 ? one : many}` : '';
+  };
+  const parts = [
+    count('created', 'creado', 'creados'),
+    count('updated', 'actualizado', 'actualizados'),
+    count('skipped', 'omitido', 'omitidos'),
+    count('failed', 'con error', 'con error'),
+  ].filter(Boolean);
+  const label = typeof v.resourceLabel === 'string' ? v.resourceLabel.toLowerCase() : 'datos';
+  const file = typeof v.fileName === 'string' && v.fileName ? ` (${v.fileName})` : '';
+  return `${label}${file}: ${parts.join(', ') || 'sin cambios'}`;
+}
 
 /** Recursos de los módulos de negocio, por segmento de ruta. */
 const MODULE_RESOURCES: Record<string, string> = {
@@ -245,12 +264,17 @@ export function describeAuditEvent(log: AuditLog): AuditDescription {
   const isRead = method === 'GET' && !isExport;
   // Los verbos sobre la propia cuenta no llevan objeto ("Ana inició sesión").
   const takesObject = !isRead && !isExport && !/su |sus |sesión|cuenta|la empresa$/.test(verb);
-  const object = takesObject ? objectName(log) : null;
+  const isImport = log.action === 'DATA_IMPORTED';
+  const object = isImport
+    ? importObject(log.new_values as Record<string, unknown> | null)
+    : takesObject
+      ? objectName(log)
+      : null;
   // Sin nombre del registro la frase no debe quedar colgando ("desactivó a").
   if (!object && / (a|de)$/.test(verb)) verb = `${verb} un miembro`;
 
-  let tone: AuditTone = method ? toneOf(method) : 'security';
-  if (category === 'security' && !isRead) tone = 'security';
+  let tone: AuditTone = method ? toneOf(method) : isImport ? 'update' : 'security';
+  if (category === 'security' && !isRead && !isImport) tone = 'security';
   if (isExport) tone = 'read';
   if (failed) tone = 'failed';
 

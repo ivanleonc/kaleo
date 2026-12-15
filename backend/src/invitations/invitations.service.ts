@@ -27,6 +27,8 @@ export interface CreateInvitationInput {
   email: string;
   name?: string;
   roleIds: string[];
+  /** Sedes que recibirá al aceptar la invitación. */
+  branchIds?: string[];
 }
 
 @Injectable()
@@ -97,6 +99,7 @@ export class InvitationsService {
         tokenHash: sha256(token),
         expiresAt,
         roleIds,
+        branchIds: input.branchIds,
       },
       async (queryRunner, created) => {
         await this.auditLogService.logInTransaction(queryRunner, {
@@ -245,7 +248,12 @@ export class InvitationsService {
       email: invitation.email,
       name: invitation.name ?? undefined,
       roleIds: invitation.role_ids,
+      branchIds: invitation.branch_ids,
     });
+  }
+
+  listPendingDetailed(companyId: string) {
+    return this.repository.listPending(companyId);
   }
 
   async revoke(companyId: string, invitationId: string) {

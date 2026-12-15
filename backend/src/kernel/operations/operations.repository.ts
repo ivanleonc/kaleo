@@ -23,14 +23,15 @@ export class OperationsRepository {
     kind: OperationKind,
     resource: string,
     format: string | null,
+    params: Record<string, unknown> | null = null,
   ): Promise<OperationRow> {
     this.assertCompany(companyId);
     return withTenantTransaction(this.dataSource, this.tenantContext, async (queryRunner) => {
       const rows = await queryRunner.query(
-        `INSERT INTO operations (company_id, user_id, kind, resource, format)
-         VALUES ($1, $2, $3, $4, $5)
+        `INSERT INTO operations (company_id, user_id, kind, resource, format, params)
+         VALUES ($1, $2, $3, $4, $5, $6::jsonb)
          RETURNING *`,
-        [companyId, userId, kind, resource, format],
+        [companyId, userId, kind, resource, format, params ? JSON.stringify(params) : null],
       );
       return rows[0] as OperationRow;
     });
@@ -54,6 +55,7 @@ export class OperationsRepository {
       const rows = await queryRunner.query(
         `SELECT id, company_id, user_id, kind, resource, format, status,
                 filename, content_type, NULL::bytea AS data, result, error,
+                params, progress, octet_length(data) AS size,
                 created_at, completed_at
          FROM operations
          WHERE company_id = $1 AND user_id = $2
@@ -73,6 +75,31 @@ export class OperationsRepository {
         [id, companyId],
       );
       return (rows[0] as OperationRow) ?? null;
+    });
+  }
+
+  /** Borra una operación propia que no esté en curso. */
+  async remove(companyId: string, userId: string, id: string): Promise<boolean> {
+    this.assertCompany(companyId);
+    return withTenantTransaction(this.dataSource, this.tenantContext, async (queryRunner) => {
+      const rows = await queryRunner.query(
+        `DELETE FROM operations
+         WHERE id = $1 AND company_id = $2 AND user_id = $3
+           AND status IN ('ready', 'failed')
+         RETURNING id`,
+        [id, companyId, userId],
+      );
+      return (Array.isArray(rows[0]) ? rows[0] : rows).length > 0;
+    });
+  }
+
+  async updateProgress(id: string, progress: { processed: number; total: number }): Promise<void> {
+    const companyId = this.tenantContext.requireCompanyId();
+    await withTenantTransaction(this.dataSource, this.tenantContext, async (queryRunner) => {
+      await queryRunner.query(
+        `UPDATE operations SET progress = $3::jsonb WHERE id = $1 AND company_id = $2`,
+        [id, companyId, JSON.stringify(progress)],
+      );
     });
   }
 

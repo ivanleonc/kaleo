@@ -20,7 +20,20 @@ export interface UploadedTabularFile {
  * Convierte un CSV/XLSX en una matriz de celdas de texto. Misma estrategia que
  * `BranchImportParser`, pero genérica para reutilizar en otros imports.
  */
-export async function parseTabularMatrix(file: UploadedTabularFile): Promise<string[][]> {
+export interface ParseTabularOptions {
+  /** Hoja preferida de un XLSX (si no existe se usa la primera). */
+  sheetName?: string;
+  /**
+   * Conserva la posición de cada fila del XLSX (filas vacías incluidas) para
+   * que los errores citen el número de fila que ve el usuario en Excel.
+   */
+  keepRowNumbers?: boolean;
+}
+
+export async function parseTabularMatrix(
+  file: UploadedTabularFile,
+  options: ParseTabularOptions = {},
+): Promise<string[][]> {
   const extension = file.originalname.toLowerCase().split('.').pop();
   if (!extension) throw new BadRequestException('El archivo no tiene extensión');
 
@@ -28,7 +41,7 @@ export async function parseTabularMatrix(file: UploadedTabularFile): Promise<str
     return parseDelimited(file.buffer.toString('utf-8'));
   }
   if (extension === 'xlsx') {
-    return parseXlsx(file.buffer);
+    return parseXlsx(file.buffer, options);
   }
   throw new BadRequestException('Formato no soportado: usa .csv o .xlsx');
 }
@@ -142,12 +155,19 @@ function parseDelimited(text: string): string[][] {
   return rows.filter((item) => item.some((cell) => cell.trim() !== ''));
 }
 
-async function parseXlsx(buffer: Buffer): Promise<string[][]> {
+async function parseXlsx(buffer: Buffer, options: ParseTabularOptions = {}): Promise<string[][]> {
   const ExcelJS = await loadExcelJs();
   const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.load(buffer as never);
+  try {
+    await workbook.xlsx.load(buffer as never);
+  } catch {
+    throw new BadRequestException('No pudimos leer el archivo de Excel. Verifica que sea un .xlsx válido.');
+  }
 
-  const worksheet = workbook.worksheets[0];
+  const preferred = options.sheetName
+    ? workbook.worksheets.find((sheet) => sheet.name.trim().toLowerCase() === options.sheetName!.trim().toLowerCase())
+    : undefined;
+  const worksheet = preferred ?? workbook.worksheets[0];
   if (!worksheet) throw new BadRequestException('El XLSX no tiene hojas');
 
   const rows: string[][] = [];
@@ -156,7 +176,14 @@ async function parseXlsx(buffer: Buffer): Promise<string[][]> {
     row.eachCell({ includeEmpty: true }, (cell, column) => {
       cells[column - 1] = cell.text ?? '';
     });
-    rows.push(cells);
+    if (options.keepRowNumbers) {
+      rows[row.number - 1] = cells;
+    } else {
+      rows.push(cells);
+    }
   });
+  if (options.keepRowNumbers) {
+    for (let index = 0; index < rows.length; index++) rows[index] ??= [];
+  }
   return rows;
 }

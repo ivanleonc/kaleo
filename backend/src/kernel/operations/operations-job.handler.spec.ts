@@ -23,7 +23,7 @@ function job(overrides: Partial<JobRow> = {}): JobRow {
   return {
     id: 'job-1',
     company_id: 'company-1',
-    queue: 'export.generate',
+    queue: 'transfer.export',
     payload: { operationId: 'op-1' },
     status: 'running',
     run_at: new Date().toISOString(),
@@ -41,124 +41,82 @@ function job(overrides: Partial<JobRow> = {}): JobRow {
 
 function createHandler(operationOverrides: Record<string, unknown> = {}) {
   const handlers = new Map<string, (job: JobRow) => Promise<void>>();
+  const timeouts = new Map<string, number | undefined>();
   const operations = {
     getForWorker: vi.fn(async () => ({ ...OPERATION, ...operationOverrides })),
     markProcessing: vi.fn(async () => {}),
     markReady: vi.fn(async () => {}),
     markFailed: vi.fn(async () => {}),
   } as any;
-  const members = {
-    exportMembers: vi.fn(async () => ({
-      buffer: Buffer.from('a,b'),
-      filename: 'x.csv',
-      contentType: 'text/csv',
-    })),
+  const transfer = {
+    runExport: vi.fn(async () => ({ buffer: Buffer.from('a,b'), filename: 'x.csv', contentType: 'text/csv' })),
+    runImport: vi.fn(async () => 'Importación de sedes: 2 creados'),
   } as any;
-  const branches = {
-    createBranch: vi.fn(async () => ({ id: 'b-1' })),
-  } as any;
-  const notifications = {
-    notify: vi.fn(async () => ({ id: 'notification-1' })),
-  } as any;
+  const notifications = { notify: vi.fn(async () => ({ id: 'n-1' })) } as any;
 
   const handler = new OperationsJobHandler(
-    { registerHandler: (queue: string, fn: any) => handlers.set(queue, fn) } as any,
+    {
+      registerHandler: (queue: string, fn: any, options?: { timeoutMs?: number }) => {
+        handlers.set(queue, fn);
+        timeouts.set(queue, options?.timeoutMs);
+      },
+    } as any,
     operations,
-    members,
-    branches,
-    {} as any,
-    {} as any,
+    transfer,
     notifications,
   );
   handler.onModuleInit();
-  return { handler, handlers, operations, members, branches, notifications };
+  return { handlers, timeouts, operations, transfer, notifications };
 }
 
 describe('OperationsJobHandler', () => {
-  it('genera el archivo y marca la operación lista', async () => {
-    const { handlers, operations, members } = createHandler();
-    const run = handlers.get('export.generate')!;
+  it('genera el archivo, marca la operación lista y avisa', async () => {
+    const { handlers, operations, transfer, notifications } = createHandler();
+    await handlers.get('transfer.export')!(job({ payload: { operationId: 'op-1', layout: 'data' } }));
 
-    await run(job());
-
-    expect(members.exportMembers).toHaveBeenCalledWith(
-      'company-1',
-      expect.any(Object),
-      expect.any(Object),
-      'csv',
-      [],
+    expect(transfer.runExport).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'op-1' }),
+      expect.objectContaining({ layout: 'data' }),
+      { companyId: 'company-1', actorId: 'user-1' },
     );
-    expect(operations.markReady).toHaveBeenCalledWith(
-      'op-1',
-      expect.objectContaining({ filename: 'x.csv', contentType: 'text/csv' }),
-    );
+    expect(operations.markReady).toHaveBeenCalledWith('op-1', expect.objectContaining({ filename: 'x.csv' }));
+    expect(notifications.notify).toHaveBeenCalledWith(expect.objectContaining({ type: 'operation.completed' }));
   });
 
-  it('notifica al usuario cuando la exportación termina', async () => {
-    const { handlers, notifications } = createHandler();
-    const run = handlers.get('export.generate')!;
+  it('marca failed y avisa si la exportación lanza', async () => {
+    const { handlers, operations, transfer, notifications } = createHandler();
+    transfer.runExport.mockRejectedValueOnce(new Error('boom'));
 
-    await run(job());
-
-    expect(notifications.notify).toHaveBeenCalledWith(
-      expect.objectContaining({
-        companyId: 'company-1',
-        userId: 'user-1',
-        type: 'operation.completed',
-        link: '/operations',
-      }),
-    );
-  });
-
-  it('marca failed si el export lanza', async () => {
-    const { handlers, operations, members, notifications } = createHandler();
-    members.exportMembers.mockRejectedValueOnce(new Error('export boom'));
-    const run = handlers.get('export.generate')!;
-
-    await expect(run(job())).rejects.toThrow('export boom');
-    expect(operations.markFailed).toHaveBeenCalledWith('op-1', 'export boom');
-    expect(notifications.notify).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'operation.failed', body: 'export boom' }),
-    );
+    await expect(handlers.get('transfer.export')!(job())).rejects.toThrow('boom');
+    expect(operations.markFailed).toHaveBeenCalledWith('op-1', 'boom');
+    expect(notifications.notify).toHaveBeenCalledWith(expect.objectContaining({ type: 'operation.failed' }));
   });
 
   it('no falla la operación si la notificación falla', async () => {
     const { handlers, operations, notifications } = createHandler();
-    notifications.notify.mockRejectedValueOnce(new Error('notify boom'));
-    const run = handlers.get('export.generate')!;
-
-    await expect(run(job())).resolves.toBeUndefined();
-    expect(operations.markReady).toHaveBeenCalled();
+    notifications.notify.mockRejectedValueOnce(new Error('sin notificaciones'));
+    await handlers.get('transfer.export')!(job());
+    expect(operations.markFailed).not.toHaveBeenCalled();
   });
 
-  it('procesa filas de import y reporta creadas/fallidas', async () => {
-    const { handlers, operations, branches } = createHandler({
-      kind: 'import',
-      resource: 'branches',
-      format: null,
-    });
-    branches.createBranch
-      .mockResolvedValueOnce({ id: 'b-1' })
-      .mockRejectedValueOnce(new Error('code duplicado'));
-    const run = handlers.get('import.branches')!;
+  it('importa con un tiempo límite amplio y avisa el resumen', async () => {
+    const { handlers, timeouts, transfer, notifications } = createHandler({ kind: 'import', resource: 'branches' });
+    await handlers.get('transfer.import')!(job({ queue: 'transfer.import' }));
 
-    await run(
-      job({
-        queue: 'import.branches',
-        payload: {
-          operationId: 'op-1',
-          rows: [{ name: 'Sede Norte' }, { name: 'Sede Sur' }],
-        },
-      }),
+    expect(timeouts.get('transfer.import')).toBeGreaterThan(60_000);
+    expect(transfer.runImport).toHaveBeenCalled();
+    expect(notifications.notify).toHaveBeenCalledWith(
+      expect.objectContaining({ body: 'Importación de sedes: 2 creados' }),
     );
+  });
 
-    expect(branches.createBranch).toHaveBeenCalledTimes(2);
-    expect(operations.markReady).toHaveBeenCalledWith('op-1', {
-      summary: {
-        created: 1,
-        failed: 1,
-        errors: [{ index: 1, message: 'code duplicado' }],
-      },
-    });
+  it('procesa jobs de la cola anterior de sedes con el motor nuevo', async () => {
+    const { handlers, transfer } = createHandler({ kind: 'import', resource: 'branches' });
+    await handlers.get('import.branches')!(
+      job({ queue: 'import.branches', payload: { operationId: 'op-1', rows: [{ name: 'Norte', city: 'Cali' }] } }),
+    );
+    const payload = transfer.runImport.mock.calls[0][1];
+    expect(payload.mode).toBe('create');
+    expect(payload.records).toEqual([{ row: 2, values: { name: 'Norte', city: 'Cali' } }]);
   });
 });

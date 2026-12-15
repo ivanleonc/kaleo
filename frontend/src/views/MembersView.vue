@@ -8,6 +8,7 @@
         <template #actions>
           <UiTableColumnMenu :table="memberTable" />
           <UiExportMenu :fetcher="exportMembers" />
+          <ImportShortcut v-permission="Permissions.USERS.CREATE" resource="members" label="Miembros" />
           <UiButton v-permission="Permissions.USERS.CREATE" @click="openAddModal" width="auto">
             <IconPlus :size="16" /> Invitar miembro
           </UiButton>
@@ -488,6 +489,7 @@ import UiPagination from '@/components/ui/UiPagination.vue';
 import UiTableColumnMenu from '@/components/ui/UiTableColumnMenu.vue';
 import UiExportMenu from '@/components/ui/UiExportMenu.vue';
 import MemberTable from '@/components/features/members/MemberTable.vue';
+import ImportShortcut from '@/components/features/operations/ImportShortcut.vue';
 import { memberService } from '@/services/member.service';
 import type { ExportFormat } from '@/api/export';
 import { emptyToUndefined } from '@/utils/text';

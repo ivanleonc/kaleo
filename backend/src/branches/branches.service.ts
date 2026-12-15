@@ -40,6 +40,17 @@ export class BranchService {
     });
   }
 
+  /** Todas las sedes visibles para el usuario (importación/exportación). */
+  async listForTransfer(companyId: string) {
+    const scope = await this.branchRepository.getBranchScope(companyId);
+    return this.branchRepository.findForExport(companyId, {}, { sortBy: 'name', sortDir: 'asc' }, scope);
+  }
+
+  /** Asignaciones miembro → sede (solo memberships activas). */
+  listAssignments(companyId: string) {
+    return this.branchRepository.findAssignments(companyId);
+  }
+
   async getBranchById(companyId: string, branchId: string) {
     const scope = await this.branchRepository.getBranchScope(companyId);
     const branch = await this.branchRepository.findById(branchId, companyId, scope);

@@ -13,6 +13,8 @@ export const AUDIT_KINDS = ['changes', 'all'] as const;
 export type AuditKind = (typeof AUDIT_KINDS)[number];
 
 export const AUDIT_CATEGORY_SQL = `(CASE
+  WHEN al.action = 'DATA_IMPORTED' THEN (CASE al.new_values->>'resource'
+    WHEN 'members' THEN 'team' WHEN 'branches' THEN 'company' ELSE 'modules' END)
   WHEN al.action ILIKE '%/companies/users%' OR al.action ILIKE '%/invitations%' THEN 'team'
   WHEN al.action ~ '^(USER_|TOKEN_|PASSWORD_|TEMPORARY_PASSWORD|ACCOUNT_|ADMIN_PASSWORD|EMAIL_|PROFILE_)'
     OR al.action ILIKE '%/api/auth/%' OR al.action ILIKE '%/two-factor%'

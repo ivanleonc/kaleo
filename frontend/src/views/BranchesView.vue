@@ -8,6 +8,7 @@
         <template #actions>
           <UiTableColumnMenu :table="branchTable" />
           <UiExportMenu :fetcher="exportBranches" />
+          <ImportShortcut v-permission="Permissions.BRANCHES.CREATE" resource="branches" label="Sedes" />
           <UiButton v-permission="Permissions.BRANCHES.CREATE" @click="openCreateModal" width="auto">
             <IconPlus :size="16" /> Nueva sede
           </UiButton>
@@ -208,6 +209,7 @@ import UiTableColumnMenu from '@/components/ui/UiTableColumnMenu.vue';
 import UiExportMenu from '@/components/ui/UiExportMenu.vue';
 import BranchTable from '@/components/features/branches/BranchTable.vue';
 import BranchTeamModal from '@/components/features/branches/BranchTeamModal.vue';
+import ImportShortcut from '@/components/features/operations/ImportShortcut.vue';
 import { branchService } from '@/services/branch.service';
 import type { ExportFormat } from '@/api/export';
 import { useToast } from '@/composables/useToast';

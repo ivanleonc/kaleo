@@ -14,6 +14,10 @@ export interface OperationRow {
   data: Buffer | null;
   result: Record<string, unknown> | null;
   error: string | null;
+  params?: Record<string, unknown> | null;
+  progress?: { processed: number; total: number } | null;
+  /** Tamaño del archivo en bytes (solo en listados). */
+  size?: number | null;
   created_at: string;
   completed_at: string | null;
 }

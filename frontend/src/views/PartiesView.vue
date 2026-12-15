@@ -6,6 +6,12 @@
         subtitle="Personas y organizaciones que participan en tus proyectos, compras y documentos."
       >
         <template #actions>
+          <ImportShortcut
+            v-if="!entitlementsStore.isReadOnly"
+            v-permission="Permissions.PARTIES.CREATE"
+            resource="parties"
+            label="Terceros"
+          />
           <UiButton
             v-if="!entitlementsStore.isReadOnly"
             v-permission="Permissions.PARTIES.CREATE"
@@ -359,6 +365,7 @@ import AuthenticatedLayout from '@/layouts/AuthenticatedLayout.vue';
 import UiPageHeader from '@/components/ui/UiPageHeader.vue';
 import UiCard from '@/components/ui/UiCard.vue';
 import UiButton from '@/components/ui/UiButton.vue';
+import ImportShortcut from '@/components/features/operations/ImportShortcut.vue';
 import UiAlert from '@/components/ui/UiAlert.vue';
 import UiBadge from '@/components/ui/UiBadge.vue';
 import UiEmptyState from '@/components/ui/UiEmptyState.vue';
