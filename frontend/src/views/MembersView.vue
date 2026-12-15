@@ -239,6 +239,11 @@
             available-label="Disponibles"
             selected-label="Asignados"
           />
+          <RoleAccessPreview
+            :role-ids="addForm.roleIds"
+            :roles="availableRoles"
+            :permissions="allPermissions"
+          />
         </UiFormSection>
 
         <div v-if="attachResults.length > 0" class="attach-results" role="status">
@@ -298,6 +303,12 @@
             :selected="roleItems"
             available-label="Disponibles"
             selected-label="Asignados"
+          />
+          <RoleAccessPreview
+            :role-ids="editForm.roleIds"
+            :previous-role-ids="editInitialRoleIds"
+            :roles="availableRoles"
+            :permissions="allPermissions"
           />
         </UiFormSection>
 
@@ -373,7 +384,8 @@
 import { reactive, onMounted, ref, computed, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useMemberStore } from '@/stores/member.store';
-import { roleService, type Role } from '@/services/role.service';
+import { roleService, type Permission, type Role } from '@/services/role.service';
+import RoleAccessPreview from '@/components/features/roles/RoleAccessPreview.vue';
 import { branchService } from '@/services/branch.service';
 import type { Branch } from '@/types/branch';
 import { useAuthStore } from '@/stores/auth.store';
@@ -437,6 +449,10 @@ const memberStore = useMemberStore();
 const companyStore = useCompanyStore();
 const toast = useToast();
 const availableRoles = ref<Role[]>([]);
+/** Catálogo de permisos anotado por módulo, para la vista previa de acceso. */
+const allPermissions = ref<Permission[]>([]);
+/** Roles que tenía el miembro al abrir el editor (para mostrar qué cambia). */
+const editInitialRoleIds = ref<string[]>([]);
 const availableBranches = ref<Branch[]>([]);
 const { companyId } = useCompanyPath();
 
@@ -449,7 +465,12 @@ const roleItems = computed(() =>
   availableRoles.value.map((r) => ({
     id: r.id,
     label: r.name,
-    description: r.is_system ? 'Sistema' : 'Personalizado',
+    description: [
+      r.is_system ? 'Sistema' : 'Personalizado',
+      r.description?.trim(),
+    ]
+      .filter(Boolean)
+      .join(' · '),
   }))
 );
 
@@ -714,6 +735,13 @@ onMounted(async () => {
     roleService.getRoles().then((roles) => {
       availableRoles.value = roles;
     }).catch(() => {}),
+    // La vista previa de acceso es informativa: si falla, no bloquea la vista.
+    Promise.resolve()
+      .then(() => roleService.getAllPermissions())
+      .then((permissions) => {
+        allPermissions.value = permissions ?? [];
+      })
+      .catch(() => {}),
     ensureBranches(),
     typeof memberStore.fetchInvitations === 'function'
       ? memberStore.fetchInvitations()
@@ -899,6 +927,7 @@ const openEditModal = async (member: any) => {
   } else {
     editForm.roleIds = [];
   }
+  editInitialRoleIds.value = [...editForm.roleIds];
 
   await ensureBranches();
   try {

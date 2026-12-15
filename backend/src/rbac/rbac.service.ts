@@ -1,4 +1,4 @@
-import { Injectable, Optional, NotFoundException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, Injectable, Optional, NotFoundException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { PermissionRepository } from './repositories/permission.repository.js';
 import { RoleRepository } from './repositories/role.repository.js';
 import { IMMUTABLE_ROLES, PROTECTED_ROLES } from '../common/constants/roles.js';
@@ -26,6 +26,29 @@ export class RbacService {
     return this.permissionRepository.findByModule(module);
   }
 
+  /**
+   * Quién puede modificar o eliminar un rol:
+   * - rol de otra empresa: nadie (se responde 403);
+   * - rol global (`company_id IS NULL`, ej. Admin/Viewer): solo super-admin,
+   *   porque lo comparten todas las empresas y un cambio las afectaría a todas;
+   * - rol de la empresa activa: el Owner/Admin de esa empresa.
+   */
+  private assertCanManage(
+    role: { company_id: string | null; name: string },
+    companyId: string,
+    isSuperAdmin: boolean,
+  ): void {
+    if (role.company_id !== null && role.company_id !== companyId) {
+      throw new ForbiddenException('No tienes acceso a este rol');
+    }
+    if (role.company_id === null && !isSuperAdmin) {
+      throw new ForbiddenException(
+        `El rol "${role.name}" es del sistema y lo comparten todas las empresas. ` +
+          'Duplícalo para crear una versión propia de tu empresa.',
+      );
+    }
+  }
+
   async getRolesWithPermissions(companyId: string) {
     return this.roleRepository.getRolesWithPermissions(companyId);
   }
@@ -42,7 +65,19 @@ export class RbacService {
     return { ...role, permissions };
   }
 
-  async createRole(name: string, permissionIds: string[], companyId: string, description?: string, color?: string) {
+  async createRole(
+    name: string,
+    permissionIds: string[],
+    companyId: string | undefined,
+    description?: string,
+    color?: string,
+    isSuperAdmin = false,
+  ) {
+    // Sin empresa el rol quedaría global (visible para todas): solo super-admin.
+    if (!companyId && !isSuperAdmin) {
+      throw new BadRequestException('Falta el header x-company-id');
+    }
+
     const existing = await this.roleRepository.findByName(name, companyId);
     if (existing) throw new ConflictException(`El rol "${name}" ya existe`);
 
@@ -55,7 +90,12 @@ export class RbacService {
     return { ...role, permissions: await this.roleRepository.getPermissions(role.id) };
   }
 
-  async updateRolePermissions(roleId: string, permissionIds: string[], companyId: string) {
+  async updateRolePermissions(
+    roleId: string,
+    permissionIds: string[],
+    companyId: string,
+    isSuperAdmin = false,
+  ) {
     const role = await this.roleRepository.findById(roleId);
     if (!role) throw new NotFoundException('Rol no encontrado');
 
@@ -63,15 +103,18 @@ export class RbacService {
       throw new ConflictException(`No se pueden modificar los permisos del rol ${role.name}`);
     }
 
-    if (role.company_id !== null && role.company_id !== companyId) {
-      throw new ForbiddenException('No tienes acceso a este rol');
-    }
+    this.assertCanManage(role, companyId, isSuperAdmin);
 
     await this.roleRepository.setPermissions(roleId, permissionIds);
     return { ...role, permissions: await this.roleRepository.getPermissions(roleId) };
   }
 
-  async updateRole(roleId: string, data: { name?: string; description?: string; color?: string; permissionIds?: string[] }, companyId: string) {
+  async updateRole(
+    roleId: string,
+    data: { name?: string; description?: string; color?: string; permissionIds?: string[] },
+    companyId: string,
+    isSuperAdmin = false,
+  ) {
     const role = await this.roleRepository.findById(roleId);
     if (!role) throw new NotFoundException('Rol no encontrado');
 
@@ -83,9 +126,7 @@ export class RbacService {
       throw new ConflictException(`No se puede renombrar un rol del sistema (${role.name})`);
     }
 
-    if (role.company_id !== null && role.company_id !== companyId) {
-      throw new ForbiddenException('No tienes acceso a este rol');
-    }
+    this.assertCanManage(role, companyId, isSuperAdmin);
 
     if (data.name && data.name !== role.name) {
       const existing = await this.roleRepository.findByName(data.name, role.company_id ?? undefined);
@@ -108,7 +149,7 @@ export class RbacService {
     return { ...updatedRole, permissions };
   }
 
-  async deleteRole(id: string, companyId: string) {
+  async deleteRole(id: string, companyId: string, isSuperAdmin = false) {
     const role = await this.roleRepository.findById(id);
     if (!role) throw new NotFoundException('Rol no encontrado');
 
@@ -116,9 +157,7 @@ export class RbacService {
       throw new ConflictException(`No se pueden eliminar los roles del sistema (${PROTECTED_ROLES.join(', ')})`);
     }
 
-    if (role.company_id !== null && role.company_id !== companyId) {
-      throw new ForbiddenException('No tienes acceso a este rol');
-    }
+    this.assertCanManage(role, companyId, isSuperAdmin);
 
     await this.roleRepository.delete(id);
     return { message: `Rol "${role.name}" eliminado correctamente` };

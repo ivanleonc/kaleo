@@ -127,6 +127,8 @@ const props = defineProps<{
   role: Role;
   /** Filas de la matriz (módulos disponibles para la empresa). */
   rows: MatrixRow[];
+  /** Super-admin: puede editar roles del sistema (afecta a todas las empresas). */
+  canEditSystem?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -140,9 +142,12 @@ const { companyPath } = useCompanyPath();
 
 /**
  * Los roles del sistema son globales (compartidos por todas las empresas):
- * editarlos afectaría a todas. Se ven y se duplican, no se editan.
+ * solo el super-admin los edita (el backend lo exige). Owner nunca.
  */
-const isImmutable = computed(() => Boolean(props.role.is_system));
+const isImmutable = computed(
+  () =>
+    Boolean(props.role.is_system) && (!props.canEditSystem || props.role.name === 'Owner'),
+);
 
 const selected = computed(() => new Set(props.role.permissions.map((p) => p.id)));
 const summary = computed(() => summarizeRole(props.rows, selected.value));

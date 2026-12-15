@@ -54,7 +54,9 @@
               :key="role.id"
               :role="role"
               :rows="matrixRows"
+              :can-edit-system="authStore.isSuperAdmin"
               @view="openView"
+              @edit="openEdit"
               @duplicate="openDuplicate"
             />
           </div>
@@ -118,6 +120,9 @@
       @submit="handleSubmit"
     >
       <UiAlert v-if="errorMsg" type="error">{{ errorMsg }}</UiAlert>
+      <UiAlert v-if="editorMode === 'edit' && editingRole?.is_system" type="warning">
+        Estás editando un rol del sistema: el cambio aplica a <strong>todas las empresas</strong>.
+      </UiAlert>
 
       <UiTabs
         v-if="editorMode !== 'view'"
@@ -238,6 +243,7 @@ import { useDirtyForm } from '@/composables/useDirtyForm';
 import { useCreateAction } from '@/composables/useCreateAction';
 import { useModal } from '@/composables/useModal';
 import { useToast } from '@/composables/useToast';
+import { useAuthStore } from '@/stores/auth.store';
 import { Permissions } from '@/constants/permissions';
 import { apiErrorMessage } from '@/utils/error';
 import { buildMatrixRows } from '@/utils/permission-matrix';
@@ -262,6 +268,7 @@ import { IconShield, IconPlus } from '@tabler/icons-vue';
 type EditorMode = 'create' | 'edit' | 'view';
 
 const toast = useToast();
+const authStore = useAuthStore();
 const { companyId, companyPath } = useCompanyPath();
 
 const roles = ref<Role[]>([]);

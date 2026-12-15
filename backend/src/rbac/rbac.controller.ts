@@ -9,6 +9,7 @@ import { Roles } from '../common/decorators/roles.decorator.js';
 import { SystemRoles } from '../common/constants/roles.js';
 import { Ok } from '../common/dto/api-response.dto.js';
 import { Audit } from '../common/decorators/audit-context.decorator.js';
+import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 
 @ApiTags('RBAC - Roles & Permissions')
 @ApiBearerAuth()
@@ -71,8 +72,16 @@ export class RbacController {
   async createRole(
     @Body() dto: CreateRoleDto,
     @Headers('x-company-id') companyId: string,
+    @CurrentUser('isSuperAdmin') isSuperAdmin?: boolean,
   ) {
-    const role = await this.rbacService.createRole(dto.name, dto.permissionIds || [], companyId, dto.description, dto.color);
+    const role = await this.rbacService.createRole(
+      dto.name,
+      dto.permissionIds || [],
+      companyId,
+      dto.description,
+      dto.color,
+      isSuperAdmin === true,
+    );
     return Ok(role, 'Rol creado exitosamente');
   }
 
@@ -90,8 +99,14 @@ export class RbacController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateRolePermissionsDto,
     @Headers('x-company-id') companyId: string,
+    @CurrentUser('isSuperAdmin') isSuperAdmin?: boolean,
   ) {
-    const role = await this.rbacService.updateRolePermissions(id, dto.permissionIds || [], companyId);
+    const role = await this.rbacService.updateRolePermissions(
+      id,
+      dto.permissionIds || [],
+      companyId,
+      isSuperAdmin === true,
+    );
     return Ok(role, 'Permisos actualizados correctamente');
   }
 
@@ -103,13 +118,15 @@ export class RbacController {
   @ApiParam({ name: 'id', description: 'UUID del rol' })
   @ApiResponse({ status: 200, description: 'Rol actualizado' })
   @ApiResponse({ status: 400, description: 'id no es un UUID valido' })
+  @ApiResponse({ status: 403, description: 'Rol de otra empresa, o rol global sin ser super-admin' })
   @ApiResponse({ status: 409, description: 'Nombre duplicado o rol del sistema' })
   async updateRole(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateRoleDto,
     @Headers('x-company-id') companyId: string,
+    @CurrentUser('isSuperAdmin') isSuperAdmin?: boolean,
   ) {
-    const role = await this.rbacService.updateRole(id, dto, companyId);
+    const role = await this.rbacService.updateRole(id, dto, companyId, isSuperAdmin === true);
     return Ok(role, 'Rol actualizado correctamente');
   }
 
@@ -125,8 +142,9 @@ export class RbacController {
   async deleteRole(
     @Param('id', ParseUUIDPipe) id: string,
     @Headers('x-company-id') companyId: string,
+    @CurrentUser('isSuperAdmin') isSuperAdmin?: boolean,
   ) {
-    const result = await this.rbacService.deleteRole(id, companyId);
+    const result = await this.rbacService.deleteRole(id, companyId, isSuperAdmin === true);
     return Ok(undefined, result.message);
   }
 }
