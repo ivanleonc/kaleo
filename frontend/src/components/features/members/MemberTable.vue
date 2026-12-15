@@ -96,6 +96,10 @@
             <IconKey :size="14" stroke-width="1.8" />
             <span>Resetear contraseña</span>
           </UiDropdownItem>
+          <UiDropdownItem @click="emit('view-activity', row)" v-permission="Permissions.AUDIT.READ">
+            <IconHistory :size="14" stroke-width="1.8" />
+            <span>Ver actividad</span>
+          </UiDropdownItem>
           <UiDropdownItem @click="emit('manage-companies', row)" v-permission="Permissions.USERS.UPDATE">
             <IconBuildingCommunity :size="14" stroke-width="1.8" />
             <span>Gestionar empresas</span>
@@ -146,6 +150,7 @@ import {
   IconBuildingCommunity,
   IconUserCheck,
   IconUserOff,
+  IconHistory,
 } from '@tabler/icons-vue';
 
 defineProps<{
@@ -166,6 +171,7 @@ const emit = defineEmits<{
   'reset-password': [member: Member];
   'manage-companies': [member: Member];
   'toggle-status': [member: Member];
+  'view-activity': [member: Member];
 }>();
 
 const isOwnerRole = (role: string) => role === 'Owner' || role === 'owner';

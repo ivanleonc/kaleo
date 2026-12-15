@@ -1,27 +1,32 @@
 import { apiClient } from '@/api/axios';
 import { fetchExportFile, type ExportedFile, type ExportFormat } from '@/api/export';
-import type { AuditLogResponse } from '@/types/audit';
+import type { AuditFilters, AuditLogResponse, AuditSummary } from '@/types/audit';
+
+function appendFilters(query: URLSearchParams, f: AuditFilters) {
+  if (f.entityType) query.set('entityType', f.entityType);
+  if (f.action) query.set('action', f.action);
+  if (f.userId) query.set('userId', f.userId);
+  if (f.from) query.set('from', f.from);
+  if (f.to) query.set('to', f.to);
+  if (f.kind) query.set('kind', f.kind);
+  if (f.category) query.set('category', f.category);
+  if (f.search) query.set('search', f.search);
+  if (f.failed) query.set('failed', 'true');
+}
 
 export const auditService = {
-  async getLogs(params: {
-    limit?: number;
-    cursor?: string | null;
-    entityType?: string;
-    action?: string;
-    userId?: string;
-    from?: string;
-    to?: string;
-  }): Promise<AuditLogResponse> {
+  async getLogs(params: AuditFilters & { limit?: number; cursor?: string | null }): Promise<AuditLogResponse> {
     const query = new URLSearchParams();
     if (params.limit) query.set('limit', String(params.limit));
     if (params.cursor) query.set('cursor', params.cursor);
-    if (params.entityType) query.set('entityType', params.entityType);
-    if (params.action) query.set('action', params.action);
-    if (params.userId) query.set('userId', params.userId);
-    if (params.from) query.set('from', params.from);
-    if (params.to) query.set('to', params.to);
+    appendFilters(query, params);
 
     const response = await apiClient.get(`/audit/logs?${query.toString()}`);
+    return response.data;
+  },
+
+  async getSummary(): Promise<{ success: boolean; data: AuditSummary }> {
+    const response = await apiClient.get('/audit/summary');
     return response.data;
   },
 
@@ -30,17 +35,10 @@ export const auditService = {
     return response.data;
   },
 
-  async exportLogs(params: {
-    entityType?: string;
-    action?: string;
-    userId?: string;
-    from?: string;
-    to?: string;
-    format: ExportFormat;
-    columns?: string[];
-  }): Promise<ExportedFile> {
+  async exportLogs(params: AuditFilters & { format: ExportFormat; columns?: string[] }): Promise<ExportedFile> {
     return fetchExportFile('/audit/logs/export', {
       ...params,
+      failed: params.failed ? 'true' : undefined,
       columns: params.columns?.join(','),
     });
   },

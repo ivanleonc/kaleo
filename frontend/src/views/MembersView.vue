@@ -149,6 +149,7 @@
           :current-user-id="authStore.user?.id ?? null"
           @retry="memberStore.fetchMembers()"
           @toggle-status="toggleMemberStatus"
+          @view-activity="(row) => router.push({ path: companyPath('/audit'), query: { userId: row.id } })"
           @edit="openEditModal"
           @delete="(row) => handleDelete(row.id, row.name)"
           @reset-password="openResetPasswordModal"
@@ -542,7 +543,7 @@ const allPermissions = ref<Permission[]>([]);
 /** Roles que tenía el miembro al abrir el editor (para mostrar qué cambia). */
 const editInitialRoleIds = ref<string[]>([]);
 const availableBranches = ref<Branch[]>([]);
-const { companyId } = useCompanyPath();
+const { companyId, companyPath } = useCompanyPath();
 
 const initialQuery = parseListQuery(route.query, LIST_QUERY);
 const initialSort: ServerSort = initialQuery.sortBy

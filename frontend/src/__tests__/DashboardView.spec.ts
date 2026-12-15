@@ -137,8 +137,8 @@ describe('DashboardView', () => {
     expect(wrapper.text()).toContain('Llegaste al límite de Registros creados (Analítica)');
     expect(wrapper.find('.shortcut').text()).toContain('Análisis');
     const activity = wrapper.find('.activity-card').text();
-    expect(activity).toContain('Rol creado');
-    expect(activity).not.toContain('Roles consultados');
+    expect(activity).toContain('Ana creó el rol');
+    expect(activity).not.toContain('consultó');
   });
 
   it('sin permisos de administración no pide datos que no puede ver', async () => {

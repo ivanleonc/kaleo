@@ -31,7 +31,7 @@ export class AuditController {
     @Headers('x-company-id') companyId: string,
     @Query() query: AuditQueryDto,
   ) {
-    const { limit, cursor, entityType, action, userId, from, to } = query;
+    const { limit, cursor, entityType, action, userId, from, to, category, search, failed } = query;
     const result = await this.auditLogService.findFiltered({
       companyId,
       limit: limit ?? 20,
@@ -41,6 +41,10 @@ export class AuditController {
       userId,
       from,
       to,
+      kind: query.kind ?? 'changes',
+      category,
+      search,
+      failed,
     });
     return OkCursor(result.data, result.nextCursor, result.hasNext, result.limit);
   }
@@ -64,11 +68,22 @@ export class AuditController {
       userId: query.userId,
       from: query.from,
       to: query.to,
+      kind: query.kind ?? 'changes',
+      category: query.category,
+      search: query.search,
+      failed: query.failed,
       format: query.format ?? 'csv',
       columns: query.columns,
     });
 
     return exportFileToStreamable(file);
+  }
+
+  @Get('summary')
+  @ApiOperation({ summary: 'Resumen de los últimos 7 días: cambios, personas activas e intentos fallidos' })
+  @ApiHeader({ name: 'x-company-id', required: true })
+  async getSummary(@Headers('x-company-id') companyId: string) {
+    return Ok(await this.auditLogService.getSummary(companyId, 7));
   }
 
   @Get('entity-types')

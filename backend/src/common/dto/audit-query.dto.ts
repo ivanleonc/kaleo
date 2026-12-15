@@ -1,6 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsOptional, IsString, IsUUID, Matches, MaxLength } from 'class-validator';
+import { IsBoolean, IsIn, IsOptional, IsString, IsUUID, Matches, MaxLength } from 'class-validator';
+import { AUDIT_CATEGORIES, AUDIT_KINDS, type AuditCategory, type AuditKind } from '../../audit/audit-filters.js';
 import { LimitQueryDto } from './pagination-query.dto.js';
 
 const CURSOR_PATTERN = /^[A-Za-z0-9_-]+={0,2}$/;
@@ -43,6 +44,34 @@ export class AuditQueryDto extends LimitQueryDto {
   @IsString()
   @MaxLength(40)
   to?: string;
+
+  @ApiPropertyOptional({
+    enum: AUDIT_KINDS,
+    default: 'changes',
+    description: '`changes` oculta consultas (GET) y renovaciones de sesión; `all` incluye todo.',
+  })
+  @IsOptional()
+  @IsIn(AUDIT_KINDS as unknown as string[], { message: 'kind debe ser "changes" o "all"' })
+  kind?: AuditKind;
+
+  @ApiPropertyOptional({ enum: AUDIT_CATEGORIES, description: 'Área de la acción' })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined))
+  @IsIn(AUDIT_CATEGORIES as unknown as string[], { message: 'Categoría no válida' })
+  category?: AuditCategory;
+
+  @ApiPropertyOptional({ example: 'ana', description: 'Nombre o correo de quien actuó o del registro afectado' })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined))
+  @IsString()
+  @MaxLength(100)
+  search?: string;
+
+  @ApiPropertyOptional({ description: 'Solo intentos fallidos' })
+  @IsOptional()
+  @Transform(({ value }) => value === true || value === 'true' || value === '1')
+  @IsBoolean()
+  failed?: boolean;
 
   @ApiPropertyOptional({
     description: 'Cursor base64url devuelto por la página anterior. Omitirlo devuelve la más reciente.',

@@ -40,7 +40,7 @@ describe('AuditLogService.exportLogs', () => {
     });
 
     const text = file.buffer.toString('utf-8');
-    expect(text).toContain('"Fecha","Acción"');
+    expect(text).toContain('"Fecha","Acción técnica"');
     expect(text).not.toContain('"Email"');
     expect(file.filename).toMatch(/^auditoria_.*\.csv$/);
   });

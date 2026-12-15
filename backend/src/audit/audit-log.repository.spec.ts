@@ -96,7 +96,7 @@ describe('AuditLogRepository.findFiltered', () => {
   it('pide una fila extra para detectar página siguiente sin COUNT', async () => {
     await repository.findFiltered({ companyId: 'company-1', limit: 20 });
 
-    expect(calls[0].sql).not.toContain('COUNT');
+    expect(calls[0].sql).not.toMatch(/COUNT\s*\(/i);
     expect(calls[0].sql).toContain('LIMIT $3');
     expect(calls[0].params[2]).toBe(21);
   });
@@ -182,5 +182,45 @@ describe('AuditLogRepository.findFiltered', () => {
     const diffDays = (Date.now() - from.getTime()) / 86_400_000;
     expect(diffDays).toBeGreaterThan(29);
     expect(diffDays).toBeLessThan(31);
+  });
+});
+
+describe('AuditLogRepository: filtros legibles', () => {
+  it('"changes" oculta consultas y renovaciones pero conserva exportaciones', async () => {
+    const stub = createDataSourceStub();
+    const repo = new AuditLogRepository(stub.dataSource as any, createContext());
+    await repo.findFiltered({ companyId: 'company-1', limit: 20, kind: 'changes' });
+
+    const { sql } = stub.calls[0];
+    expect(sql).toContain("al.action NOT ILIKE 'GET %'");
+    expect(sql).toContain("al.action ILIKE '%/export%'");
+    expect(sql).toContain("al.action <> 'TOKEN_REFRESHED'");
+  });
+
+  it('filtra por categoría, búsqueda e intentos fallidos con placeholders consecutivos', async () => {
+    const stub = createDataSourceStub();
+    const repo = new AuditLogRepository(stub.dataSource as any, createContext());
+    await repo.findFiltered({
+      companyId: 'company-1',
+      limit: 20,
+      userId: 'user-1',
+      category: 'roles',
+      search: 'ana',
+      failed: true,
+    });
+
+    const { sql, params } = stub.calls[0];
+    expect([...new Set(placeholders(sql))]).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(params).toEqual(['company-1', 'user-1', expect.any(String), 'roles', '%ana%', 21]);
+    expect(sql).toContain("u.name ILIKE $5 OR u.email ILIKE $5");
+    expect(sql).toContain('al.response_status >= 400');
+    expect(sql).toContain('AS category');
+  });
+
+  it('el resumen cuenta solo cambios de los últimos días', async () => {
+    const stub = createDataSourceStub([{ changes: 12, people: 3, failed: 1 }]);
+    const repo = new AuditLogRepository(stub.dataSource as any, createContext());
+    await expect(repo.getSummary('company-1', 7)).resolves.toEqual({ days: 7, changes: 12, people: 3, failed: 1 });
+    expect(stub.calls[0].sql).toContain("al.action NOT ILIKE 'GET %'");
   });
 });

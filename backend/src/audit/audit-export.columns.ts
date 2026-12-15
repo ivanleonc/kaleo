@@ -1,4 +1,5 @@
 import type { ExportColumn } from '../common/export/export.types.js';
+import { auditCategoryLabel } from './audit-filters.js';
 
 export interface AuditExportRow {
   action: string;
@@ -13,6 +14,49 @@ export interface AuditExportRow {
   created_at: string;
   user_name: string | null;
   user_email: string | null;
+  category?: string | null;
+}
+
+const DOMAIN_ACTIONS: Record<string, string> = {
+  USER_LOGIN: 'Inició sesión',
+  USER_LOGOUT: 'Cerró sesión',
+  TOKEN_REFRESHED: 'Renovó la sesión',
+  PASSWORD_CHANGED: 'Cambió su contraseña',
+  TEMPORARY_PASSWORD_CHANGED: 'Cambió su contraseña temporal',
+  PASSWORD_RESET_REQUESTED: 'Pidió recuperar su contraseña',
+  PASSWORD_RESET_COMPLETED: 'Recuperó su contraseña',
+  ADMIN_PASSWORD_RESET: 'Reseteó una contraseña',
+  ACCOUNT_LOCKED: 'Cuenta bloqueada por intentos fallidos',
+  PROFILE_UPDATED: 'Actualizó su perfil',
+  EMAIL_VERIFIED: 'Verificó su correo',
+  EMAIL_CHANGE_REQUESTED: 'Pidió cambiar su correo',
+  EMAIL_CHANGE_CONFIRMED: 'Confirmó su nuevo correo',
+};
+
+const METHOD_VERBS: Record<string, string> = {
+  POST: 'Creó',
+  PUT: 'Actualizó',
+  PATCH: 'Actualizó',
+  DELETE: 'Eliminó',
+  GET: 'Consultó',
+};
+
+function subjectOf(row: AuditExportRow): string {
+  const values = (row.new_values ?? row.old_values ?? {}) as Record<string, unknown>;
+  const name = values.name ?? values.email;
+  return typeof name === 'string' ? name : '';
+}
+
+/** Descripción legible para la exportación ("Eliminó · Roles y permisos: Analista"). */
+export function describeAuditRow(row: AuditExportRow): string {
+  const domain = DOMAIN_ACTIONS[row.action];
+  const method = row.action.split(' ')[0] ?? '';
+  const verb = domain
+    ?? (row.action.includes('/export') ? 'Exportó' : METHOD_VERBS[method] ?? row.action);
+  const area = domain ? '' : ` · ${auditCategoryLabel(row.category)}`;
+  const subject = subjectOf(row);
+  const failed = row.response_status !== null && row.response_status >= 400 ? ' (intento fallido)' : '';
+  return `${verb}${area}${subject ? `: ${subject}` : ''}${failed}`;
 }
 
 function parseUserAgent(ua?: string | null): string {
@@ -44,8 +88,20 @@ export const AUDIT_EXPORT_COLUMNS: ExportColumn<AuditExportRow>[] = [
     value: (row) => row.user_email || 'N/A',
   },
   {
+    id: 'description',
+    header: 'Descripción',
+    width: 44,
+    value: (row) => describeAuditRow(row),
+  },
+  {
+    id: 'category',
+    header: 'Área',
+    width: 20,
+    value: (row) => auditCategoryLabel(row.category),
+  },
+  {
     id: 'action',
-    header: 'Acción',
+    header: 'Acción técnica',
     width: 28,
     value: (row) => row.action,
   },

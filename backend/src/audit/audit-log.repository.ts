@@ -5,6 +5,7 @@ import { EXPORT_MAX_ROWS } from '../common/export/export.types.js';
 import { decodeAuditCursor, encodeAuditCursor } from './audit-cursor.js';
 import { TenantContextService } from '../common/tenancy/tenant-context.service.js';
 import { withTenantTransaction } from '../common/tenancy/tenant-transaction.js';
+import { AUDIT_CATEGORY_SQL, buildAuditWhere, type AuditFilterParams } from './audit-filters.js';
 
 export interface AuditLogData {
   userId?: string;
@@ -95,53 +96,13 @@ export class AuditLogRepository {
    * count es una agregación cara y el `OFFSET` recorre y descarta filas. Además
    * `ORDER BY created_at` sin desempate hacía la paginación no determinista.
    */
-  async findFiltered(params: {
-    companyId: string;
-    entityType?: string;
-    action?: string;
-    userId?: string;
-    from?: string;
-    to?: string;
-    limit: number;
-    cursor?: string;
-  }) {
-    const { companyId, entityType, action, userId, from, to, limit, cursor } = params;
+  async findFiltered(params: AuditFilterParams & { limit: number; cursor?: string }) {
+    const { companyId, limit, cursor } = params;
     this.assertCompany(companyId);
-    const conditions: string[] = ['al.company_id = $1'];
-    const values: any[] = [companyId];
-    let idx = 2;
-
-    if (entityType) {
-      conditions.push(`al.entity_type = $${idx}`);
-      values.push(entityType);
-      idx++;
-    }
-    if (action) {
-      conditions.push(`al.action ILIKE $${idx}`);
-      values.push(`%${action}%`);
-      idx++;
-    }
-    if (userId) {
-      conditions.push(`al.user_id = $${idx}`);
-      values.push(userId);
-      idx++;
-    }
-    if (from) {
-      conditions.push(`al.created_at >= $${idx}`);
-      values.push(from);
-      idx++;
-    } else {
-      const defaultFrom = new Date();
-      defaultFrom.setDate(defaultFrom.getDate() - 30);
-      conditions.push(`al.created_at >= $${idx}`);
-      values.push(defaultFrom.toISOString());
-      idx++;
-    }
-    if (to) {
-      conditions.push(`al.created_at <= $${idx}`);
-      values.push(to);
-      idx++;
-    }
+    const built = buildAuditWhere(params);
+    const conditions: string[] = [built.where];
+    const values: any[] = [...built.values];
+    let idx = built.nextIndex;
 
     // Comparación por tuplas: equivalente a "anteriores al cursor" dado el orden.
     const decoded = cursor ? decodeAuditCursor(cursor) : null;
@@ -163,7 +124,7 @@ export class AuditLogRepository {
           `SELECT al.id, al.action, al.entity_type, al.entity_id,
                   al.new_values, al.old_values, al.ip_address, al.user_agent, al.created_at,
                   al.response_status, al.response_data, al.duration_ms,
-                  al.user_id,
+                  al.user_id, ${AUDIT_CATEGORY_SQL} AS category,
                   u.name as user_name, u.email as user_email
            FROM audit_logs al
            LEFT JOIN users u ON al.user_id = u.id
@@ -186,59 +147,16 @@ export class AuditLogRepository {
     };
   }
 
-  async findForExport(params: {
-    companyId: string;
-    entityType?: string;
-    action?: string;
-    userId?: string;
-    from?: string;
-    to?: string;
-  }) {
-    const { companyId, entityType, action, userId, from, to } = params;
-    this.assertCompany(companyId);
-    const conditions: string[] = ['al.company_id = $1'];
-    const values: any[] = [companyId];
-    let idx = 2;
-
-    if (entityType) {
-      conditions.push(`al.entity_type = $${idx}`);
-      values.push(entityType);
-      idx++;
-    }
-    if (action) {
-      conditions.push(`al.action ILIKE $${idx}`);
-      values.push(`%${action}%`);
-      idx++;
-    }
-    if (userId) {
-      conditions.push(`al.user_id = $${idx}`);
-      values.push(userId);
-      idx++;
-    }
-    if (from) {
-      conditions.push(`al.created_at >= $${idx}`);
-      values.push(from);
-      idx++;
-    } else {
-      const defaultFrom = new Date();
-      defaultFrom.setDate(defaultFrom.getDate() - 30);
-      conditions.push(`al.created_at >= $${idx}`);
-      values.push(defaultFrom.toISOString());
-      idx++;
-    }
-    if (to) {
-      conditions.push(`al.created_at <= $${idx}`);
-      values.push(to);
-      idx++;
-    }
-
-    const where = conditions.join(' AND ');
+  async findForExport(params: AuditFilterParams) {
+    this.assertCompany(params.companyId);
+    const { where: builtWhere, values, nextIndex: idx } = buildAuditWhere(params);
+    const where = builtWhere;
 
     return withTenantTransaction(this.dataSource, this.tenantContext, async (queryRunner) =>
       queryRunner.query(
         `SELECT al.action, al.entity_type, al.entity_id,
                 al.old_values, al.new_values, al.ip_address, al.user_agent, al.created_at,
-                al.response_status, al.duration_ms,
+                al.response_status, al.duration_ms, ${AUDIT_CATEGORY_SQL} AS category,
                 u.name as user_name, u.email as user_email
          FROM audit_logs al
          LEFT JOIN users u ON al.user_id = u.id
@@ -267,6 +185,35 @@ export class AuditLogRepository {
         [companyId, limit],
       ),
     );
+  }
+
+  /**
+   * Resumen de los últimos `days` días (solo cambios, sin consultas):
+   * cuántos hubo, cuántas personas actuaron y cuántos intentos fallaron.
+   */
+  async getSummary(companyId: string, days = 7) {
+    this.assertCompany(companyId);
+    const from = new Date();
+    from.setDate(from.getDate() - days);
+    const { where, values } = buildAuditWhere({ companyId, from: from.toISOString(), kind: 'changes' });
+    const result = await withTenantTransaction(this.dataSource, this.tenantContext, async (queryRunner) =>
+      queryRunner.query(
+        `SELECT COUNT(*) FILTER (WHERE al.response_status IS NULL OR al.response_status < 400)::int AS changes,
+                COUNT(DISTINCT al.user_id)::int AS people,
+                COUNT(*) FILTER (WHERE al.response_status >= 400)::int AS failed
+         FROM audit_logs al
+         LEFT JOIN users u ON al.user_id = u.id
+         WHERE ${where}`,
+        values,
+      ),
+    );
+    const row = result?.[0] ?? {};
+    return {
+      days,
+      changes: Number(row.changes ?? 0),
+      people: Number(row.people ?? 0),
+      failed: Number(row.failed ?? 0),
+    };
   }
 
   async getEntityTypes(companyId: string) {

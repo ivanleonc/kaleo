@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import type { AuditFilterParams } from './audit-filters.js';
 import type { QueryRunner } from 'typeorm';
 import { AuditLogRepository, type AuditLogData } from './audit-log.repository.js';
 import { TabularExportService } from '../common/export/tabular-export.service.js';
@@ -38,17 +39,12 @@ export class AuditLogService {
     await this.auditLogRepository.logInTransaction(queryRunner, data);
   }
 
-  async findFiltered(params: {
-    companyId: string;
-    entityType?: string;
-    action?: string;
-    userId?: string;
-    from?: string;
-    to?: string;
-    limit: number;
-    cursor?: string;
-  }) {
+  async findFiltered(params: AuditFilterParams & { limit: number; cursor?: string }) {
     return this.auditLogRepository.findFiltered(params);
+  }
+
+  async getSummary(companyId: string, days?: number) {
+    return this.auditLogRepository.getSummary(companyId, days);
   }
 
   async getEntityTypes(companyId: string) {
@@ -63,13 +59,7 @@ export class AuditLogService {
     return this.auditLogRepository.findByCompany(companyId, limit);
   }
 
-  async exportLogs(params: {
-    companyId: string;
-    entityType?: string;
-    action?: string;
-    userId?: string;
-    from?: string;
-    to?: string;
+  async exportLogs(params: AuditFilterParams & {
     format: ExportFormat;
     columns?: string[];
   }): Promise<ExportFile> {

@@ -20,18 +20,19 @@
     </p>
 
     <ul v-else class="activity-list">
-      <li v-for="log in items" :key="log.id" class="activity-row">
-        <UiAvatar :name="log.user_name || log.user_email || 'Sistema'" size="xs" />
+      <li v-for="item in items" :key="item.log.id" class="activity-row">
+        <UiAvatar :name="item.info.actor" size="xs" />
         <div class="activity-copy">
           <span>
-            <strong>{{ log.user_name || log.user_email || 'Sistema' }}</strong>
-            · {{ describeAuditAction(log.action) }}
+            <strong>{{ item.info.actor }}</strong>
+            {{ item.info.verb }}
+            <strong v-if="item.info.object">{{ item.info.object }}</strong>
           </span>
-          <time :datetime="log.created_at" :title="formatDateTime(log.created_at)">
-            {{ formatRelativeTime(log.created_at, now) }}
+          <time :datetime="item.log.created_at" :title="formatDateTime(item.log.created_at)">
+            {{ formatRelativeTime(item.log.created_at, now) }}
           </time>
         </div>
-        <span class="activity-dot" :class="`dot-${auditActionVariant(log.action)}`" aria-hidden="true" />
+        <span class="activity-dot" :class="`dot-${auditActionVariant(item.log.action)}`" aria-hidden="true" />
       </li>
     </ul>
   </UiCard>
@@ -43,7 +44,8 @@ import UiCard from '@/components/ui/UiCard.vue';
 import UiAvatar from '@/components/ui/UiAvatar.vue';
 import UiSkeleton from '@/components/ui/UiSkeleton.vue';
 import { useCompanyPath } from '@/composables/useCompanyPath';
-import { auditActionVariant, auditMethod, describeAuditAction } from '@/utils/audit-format';
+import { auditActionVariant, auditMethod } from '@/utils/audit-format';
+import { describeAuditEvent } from '@/utils/audit-describe';
 import { formatDateTime, formatRelativeTime, useNowTick } from '@/utils/date';
 import type { AuditLog } from '@/types/audit';
 
@@ -55,7 +57,8 @@ const now = useNowTick();
 const items = computed(() =>
   props.logs
     .filter((log) => auditMethod(log.action) !== 'GET' && !log.action.includes('/refresh'))
-    .slice(0, props.limit ?? 6),
+    .slice(0, props.limit ?? 6)
+    .map((log) => ({ log, info: describeAuditEvent(log) })),
 );
 </script>
 

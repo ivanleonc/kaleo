@@ -14,6 +14,8 @@ export interface AuditLog {
   user_id?: string;
   user_name?: string;
   user_email?: string;
+  /** Área calculada por el backend (team, roles, company, plan, security, modules). */
+  category?: string;
 }
 
 /** Paginada por cursor: sin `total`, el backend no lo calcula. */
@@ -31,4 +33,18 @@ export interface AuditFilters {
   userId?: string;
   from?: string;
   to?: string;
+  /** `changes` (por defecto en el backend) oculta consultas; `all` las incluye. */
+  kind?: 'changes' | 'all';
+  category?: string;
+  /** Nombre o correo de quien actuó o del registro afectado. */
+  search?: string;
+  failed?: boolean;
+}
+
+/** `GET /audit/summary`: últimos `days` días, solo cambios. */
+export interface AuditSummary {
+  days: number;
+  changes: number;
+  people: number;
+  failed: number;
 }

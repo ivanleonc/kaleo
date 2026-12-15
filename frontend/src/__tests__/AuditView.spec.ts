@@ -5,43 +5,73 @@ import { createPinia, setActivePinia } from 'pinia';
 import AuditView from '@/views/AuditView.vue';
 import { useAuthStore } from '@/stores/auth.store';
 
-const { mockGetLogs, mockGetEntityTypes, mockPush, mockExportLogs } = vi.hoisted(() => ({
-  mockGetLogs: vi.fn(),
-  mockGetEntityTypes: vi.fn(),
-  mockPush: vi.fn(),
-  mockExportLogs: vi.fn(),
+const mocks = vi.hoisted(() => ({
+  getLogs: vi.fn(),
+  getSummary: vi.fn(),
+  exportLogs: vi.fn(),
+  getMembers: vi.fn(),
+  getRoles: vi.fn(),
+  getBranches: vi.fn(),
+  replace: vi.fn(),
+  query: {} as Record<string, string>,
 }));
 
 vi.mock('@/services/audit.service', () => ({
   auditService: {
-    getLogs: mockGetLogs,
-    getEntityTypes: mockGetEntityTypes,
-    exportLogs: mockExportLogs,
+    getLogs: mocks.getLogs,
+    getSummary: mocks.getSummary,
+    exportLogs: mocks.exportLogs,
+    getEntityTypes: vi.fn(),
   },
 }));
-
+vi.mock('@/services/member.service', () => ({ memberService: { getMembers: mocks.getMembers } }));
+vi.mock('@/services/role.service', () => ({ roleService: { getRoles: mocks.getRoles } }));
+vi.mock('@/services/branch.service', () => ({ branchService: { getBranches: mocks.getBranches } }));
 vi.mock('vue-router', () => ({
   useRoute: () => ({
     params: { companyId: 'company-1' },
     path: '/companies/company-1/audit',
+    query: mocks.query,
   }),
-  useRouter: () => ({ push: mockPush }),
+  useRouter: () => ({ push: vi.fn(), replace: mocks.replace }),
 }));
 
-const LOG = {
-  id: 'log-1',
-  entity_type: 'Member',
-  action: 'member.created',
-  created_at: '2026-01-01T00:00:00.000Z',
-  user_name: 'Admin',
-};
+const ROLE_ID = '22222222-2222-4222-8222-222222222222';
+const now = Date.now();
+const LOGS = [
+  {
+    id: 'l-1',
+    action: 'PATCH /api/companies/users/:id',
+    entity_type: 'Member',
+    entity_id: 'm-1',
+    created_at: new Date(now - 60_000).toISOString(),
+    user_id: 'admin-1',
+    user_name: 'Admin',
+    category: 'team',
+    old_values: { name: 'Pedro', roleIds: [] },
+    new_values: { name: 'Pedro', roleIds: [ROLE_ID] },
+    response_status: 200,
+    ip_address: '10.0.0.1',
+  },
+  {
+    id: 'l-2',
+    action: 'POST /api/roles',
+    entity_type: 'Role',
+    entity_id: 'r-1',
+    created_at: new Date(now - 3 * 86_400_000).toISOString(),
+    user_id: 'admin-1',
+    user_name: 'Admin',
+    category: 'roles',
+    new_values: { name: 'Analista' },
+  },
+];
 
 let wrapper: VueWrapper | null = null;
 
 const mountView = async () => {
   wrapper = mount(AuditView, {
     global: {
-      stubs: { RouterLink: RouterLinkStub },
+      stubs: { RouterLink: RouterLinkStub, AuthenticatedLayout: { template: '<div><slot /></div>' } },
       directives: { permission: {} },
     },
     attachTo: document.body,
@@ -51,41 +81,37 @@ const mountView = async () => {
   return wrapper;
 };
 
-const chooseEntity = async (label: string) => {
-  await wrapper!.find('.filters-bar [role="combobox"]').trigger('click');
-  await nextTick();
-  await nextTick();
-  const option = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(
-    (item) => item.textContent?.trim() === label,
-  );
-  option!.click();
-  await nextTick();
-  await nextTick();
+const lastLogsCall = () => {
+  const calls = mocks.getLogs.mock.calls;
+  return calls[calls.length - 1]?.[0] as Record<string, unknown>;
+};
+const settle = async () => {
+  await vi.advanceTimersByTimeAsync(400);
+  await flushPromises();
 };
 
 beforeEach(() => {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
   setActivePinia(createPinia());
-  mockGetLogs.mockReset();
-  mockGetEntityTypes.mockReset();
-  mockPush.mockClear();
-  mockExportLogs.mockReset();
-  mockExportLogs.mockResolvedValue({
-    blob: new Blob(['contenido'], { type: 'text/csv' }),
-    filename: 'auditoria.csv',
-  });
+  Object.values(mocks).forEach((m) => typeof m === 'function' && (m as any).mockReset());
+  mocks.query = {};
+  mocks.getLogs.mockResolvedValue({ success: true, data: LOGS.map((l) => ({ ...l })), hasNext: false, nextCursor: null });
+  mocks.getSummary.mockResolvedValue({ success: true, data: { days: 7, changes: 12, people: 3, failed: 2 } });
+  mocks.getMembers.mockResolvedValue({ data: [{ id: 'admin-1', name: 'Admin', email: 'admin@acme.co' }] });
+  mocks.getRoles.mockResolvedValue([{ id: ROLE_ID, name: 'Analista' }]);
+  mocks.getBranches.mockResolvedValue({ data: [] });
+  mocks.exportLogs.mockResolvedValue({ blob: new Blob(['x']), filename: 'auditoria.csv' });
 
-  mockGetLogs.mockResolvedValue({ success: true, data: [{ ...LOG }], hasNext: false, nextCursor: null });
-  mockGetEntityTypes.mockResolvedValue({ success: true, data: ['Member', 'Branch'] });
-
-  const authStore = useAuthStore();
-  authStore.user = {
+  const auth = useAuthStore();
+  auth.user = {
     id: 'admin-1',
     name: 'Admin',
     email: 'admin@acme.co',
+    permissions: ['core.users.read', 'core.roles.read', 'core.branches.read', 'core.audit.read'],
     tenants: [{ id: 'company-1', name: 'Acme', slug: 'acme' }],
   } as any;
-  authStore.activeTenantId = 'company-1';
+  auth.activeTenantId = 'company-1';
+  auth.hasPermission = (() => true) as any;
 });
 
 afterEach(() => {
@@ -95,77 +121,82 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('AuditView — filtros (regresión)', () => {
-  it('cambiar la entidad dispara el fetch con entityType', async () => {
+describe('AuditView', () => {
+  it('pide solo cambios por defecto y muestra frases agrupadas por día', async () => {
     await mountView();
-    expect(mockGetLogs).toHaveBeenCalled();
-    mockGetLogs.mockClear();
 
-    // El bug: el select de entidad no tenía watcher ni @change y no hacía nada.
-    await chooseEntity('Member');
-    await vi.advanceTimersByTimeAsync(400);
-    await flushPromises();
+    expect(lastLogsCall()).toMatchObject({ kind: 'changes' });
+    const days = wrapper!.findAll('.audit-day-title').map((h) => h.text());
+    expect(days[0]).toBe('Hoy');
+    expect(days).toHaveLength(2);
 
-    expect(mockGetLogs).toHaveBeenCalledWith(
-      expect.objectContaining({ entityType: 'Member' }),
-    );
+    const rows = wrapper!.findAll('.audit-row-sentence').map((r) => r.text());
+    expect(rows[0]).toBe('Admin cambió los roles de Pedro');
+    expect(rows[1]).toBe('Admin creó el rol Analista');
+    // Lo técnico no está a la vista.
+    expect(wrapper!.text()).not.toContain('PATCH');
   });
 
-  it('el par de fechas filtra desde/hasta con el mismo fetch', async () => {
+  it('al expandir muestra los cambios con nombres y deja lo técnico colapsado', async () => {
     await mountView();
-    mockGetLogs.mockClear();
+    await wrapper!.find('.audit-row-main').trigger('click');
 
-    const dates = wrapper!.find('.filters-bar').findAll('input[type="date"]');
-    await dates[0]?.setValue('2026-01-01');
-    await dates[1]?.setValue('2026-01-31');
-    await vi.advanceTimersByTimeAsync(400);
-    await flushPromises();
-
-    expect(mockGetLogs).toHaveBeenCalledWith(
-      expect.objectContaining({ from: '2026-01-01', to: '2026-01-31' }),
-    );
+    const detail = wrapper!.find('.audit-row-detail');
+    expect(detail.find('.audit-change').text()).toContain('Roles');
+    expect(detail.find('.list-added').text()).toBe('+ Analista');
+    const tech = detail.find('details.audit-tech');
+    expect(tech.attributes('open')).toBeUndefined();
+    expect(tech.text()).toContain('PATCH /api/companies/users/:id');
   });
 
-  it('Limpiar resetea y vuelve a pedir sin filtros', async () => {
+  it('las áreas, "Incluir consultas" y los intentos fallidos cambian la consulta', async () => {
     await mountView();
 
-    await chooseEntity('Member');
-    await vi.advanceTimersByTimeAsync(400);
-    await flushPromises();
-    mockGetLogs.mockClear();
+    await wrapper!.findAll('.category-chip').find((c) => c.text() === 'Roles y permisos')!.trigger('click');
+    await settle();
+    expect(lastLogsCall()).toMatchObject({ category: 'roles', kind: 'changes' });
 
-    await wrapper!.find('.clear-btn').trigger('click');
-    await vi.advanceTimersByTimeAsync(400);
-    await flushPromises();
+    await wrapper!.find('.include-reads input').setValue(true);
+    await settle();
+    expect(lastLogsCall()).toMatchObject({ kind: 'all' });
 
-    const calls = mockGetLogs.mock.calls;
-    const last = calls[calls.length - 1]?.[0] as Record<string, unknown>;
-    expect(last.entityType).toBeUndefined();
-    expect(last.action).toBeUndefined();
+    await wrapper!.find('.audit-stat.is-button').trigger('click');
+    await settle();
+    expect(lastLogsCall()).toMatchObject({ failed: true });
+    expect(wrapper!.text()).toContain('Mostrando solo intentos fallidos');
+    expect(mocks.replace).toHaveBeenLastCalledWith({ query: expect.objectContaining({ category: 'roles', reads: '1', failed: '1' }) });
   });
-});
 
-describe('AuditView — exportación', () => {
-  it('el menú de exportación pide el formato chosen al servicio', async () => {
+  it('arranca con la persona de la URL (enlace "Ver actividad")', async () => {
+    mocks.query = { userId: 'admin-1' };
     await mountView();
+    expect(lastLogsCall()).toMatchObject({ userId: 'admin-1' });
+  });
 
-    const trigger = wrapper!.findAll('button').find((button) =>
-      button.text().includes('Exportar'),
-    );
-    expect(trigger).toBeDefined();
-    await trigger!.trigger('click');
+  it('el período rápido envía la fecha de inicio', async () => {
+    await mountView();
+    const combos = wrapper!.findAll('.filters-bar [role="combobox"]');
+    await combos[combos.length - 1]!.trigger('click');
     await nextTick();
-    await nextTick();
+    Array.from(document.querySelectorAll<HTMLElement>('[role="option"]'))
+      .find((o) => o.textContent?.trim() === 'Últimos 7 días')!
+      .click();
+    await settle();
 
-    const option = Array.from(
-      document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
-    ).find((item) => item.textContent?.trim() === 'Excel (.xlsx)');
-    expect(option).toBeDefined();
-    option!.click();
+    const from = new Date(lastLogsCall().from as string).getTime();
+    expect(Math.round((Date.now() - from) / 86_400_000)).toBe(7);
+  });
+
+  it('exporta con los mismos filtros', async () => {
+    await mountView();
+    const trigger = wrapper!.findAll('button').find((b) => b.text().includes('Exportar'))!;
+    await trigger.trigger('click');
+    await nextTick();
+    Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+      .find((i) => i.textContent?.trim() === 'Excel (.xlsx)')!
+      .click();
     await flushPromises();
 
-    expect(mockExportLogs).toHaveBeenCalledWith(
-      expect.objectContaining({ format: 'xlsx' }),
-    );
+    expect(mocks.exportLogs).toHaveBeenCalledWith(expect.objectContaining({ format: 'xlsx', kind: 'changes' }));
   });
 });

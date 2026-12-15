@@ -46,11 +46,16 @@ export const useAuditStore = defineStore('audit', () => {
     entityTypes.value = [];
   };
 
-  async function fetchLogs() {
+  /** Al cambiar de empresa se descarta lo cargado de la anterior. */
+  function syncCompany() {
     if (companyId.value && companyId.value !== lastCompanyId.value) {
       resetState();
       lastCompanyId.value = companyId.value;
     }
+  }
+
+  async function fetchLogs() {
+    syncCompany();
     const cursor = cursorStack.value[pageIndex.value];
     const result = await withLoading(
       () =>
@@ -88,6 +93,8 @@ export const useAuditStore = defineStore('audit', () => {
   }
 
   function setFilters(f: AuditFilters) {
+    // Antes de asignar: si no, el primer fetch de la empresa borraría estos filtros.
+    syncCompany();
     filters.value = f;
     cursorStack.value = [null];
     // Flotante a propósito: el error ya vive en `error` y la vista lo
