@@ -4,7 +4,7 @@
   <aside
     class="sidebar"
     :class="{
-      'is-expanded': isSidebarPinned || isSidebarExpanded,
+      'is-expanded': isSidebarPinned || isSidebarExpanded || isSectionMenuOpen,
       'mobile-open': isMobileSidebarOpen,
       'is-pinned': isSidebarPinned,
     }"
@@ -20,59 +20,129 @@
     >
       <IconX :size="18" stroke-width="1.8" />
     </button>
-    <nav class="sidebar-nav" aria-label="Navegación principal">
-      <div v-if="businessSections.length > 1" class="module-switcher">
-        <label class="module-switcher-label" for="sidebar-module">Línea de negocio</label>
-        <select id="sidebar-module" v-model="selectedSection" class="module-switcher-select">
-          <option value="all">Todas</option>
-          <option v-for="section in businessSections" :key="section.key" :value="section.key">
-            {{ section.label }}
-          </option>
-        </select>
-      </div>
-      <template v-for="section in visibleSections" :key="section.key">
-        <div
-          v-if="section.label"
-          class="nav-section"
-          role="presentation"
-        >
-          <span class="nav-section-label">{{ section.label }}</span>
+    <!-- Solo la navegación hace scroll; los desvanecidos avisan que hay más opciones. -->
+    <div
+      class="sidebar-scroll"
+      :class="{ 'has-more-above': canScrollUp, 'has-more-below': canScrollDown }"
+    >
+      <nav
+        ref="navRef"
+        class="sidebar-nav"
+        aria-label="Navegación principal"
+        @scroll.passive="updateScrollHints"
+      >
+        <!-- Panel primero: no se desplaza al expandir el sidebar. -->
+        <template v-for="section in homeSections" :key="section.key">
+          <router-link
+            v-for="item in section.items"
+            :key="item.name"
+            :to="companyPath(item.path)"
+            class="nav-link"
+            :class="{ active: isItemActive(item.path) }"
+            :title="item.title"
+            active-class="active"
+          >
+            <component :is="moduleIcon(item.icon)" :size="22" stroke-width="1.8" />
+            <span class="nav-label">{{ item.title }}</span>
+          </router-link>
+        </template>
+
+        <!-- Selector de línea de negocio: mismo patrón que el de organización (topbar). -->
+        <div v-if="businessSections.length > 1" class="section-switcher">
+          <UiDropdown
+            v-model="isSectionMenuOpen"
+            align="start"
+            label="Filtrar por línea de negocio"
+            :min-width="200"
+          >
+            <template #trigger="{ toggle, triggerAria }">
+              <button
+                type="button"
+                class="section-trigger"
+                v-bind="triggerAria"
+                :title="`Línea de negocio: ${selectedSectionLabel}`"
+                @click="toggle"
+              >
+                <IconLayoutGrid :size="16" stroke-width="1.8" />
+                <span class="section-trigger-name">{{ selectedSectionLabel }}</span>
+                <IconArrowsUpDown :size="14" stroke-width="1.8" class="section-arrows" />
+              </button>
+            </template>
+
+            <template #default="{ close }">
+              <p class="dropdown-section-label">Línea de negocio</p>
+              <button
+                type="button"
+                class="dropdown-item"
+                :class="{ active: selectedSection === 'all' }"
+                role="menuitem"
+                @click="selectSection('all'); close()"
+              >
+                <span>Todas</span>
+                <IconCheck v-if="selectedSection === 'all'" class="check-icon" :size="14" />
+              </button>
+              <div class="dropdown-divider"></div>
+              <button
+                v-for="section in businessSections"
+                :key="section.key"
+                type="button"
+                class="dropdown-item"
+                :class="{ active: selectedSection === section.key }"
+                role="menuitem"
+                @click="selectSection(section.key); close()"
+              >
+                <span>{{ section.label }}</span>
+                <span class="dropdown-item-count">{{ section.items.length }}</span>
+                <IconCheck v-if="selectedSection === section.key" class="check-icon" :size="14" />
+              </button>
+            </template>
+          </UiDropdown>
+        </div>
+
+        <template v-for="section in contentSections" :key="section.key">
+          <div
+            v-if="section.label"
+            class="nav-section"
+            role="presentation"
+          >
+            <span class="nav-section-label">{{ section.label }}</span>
+          </div>
+          <router-link
+            v-for="item in section.items"
+            :key="item.name"
+            :to="companyPath(item.path)"
+            class="nav-link"
+            :class="{ active: isItemActive(item.path) }"
+            :title="item.title"
+            active-class="active"
+          >
+            <component :is="moduleIcon(item.icon)" :size="22" stroke-width="1.8" />
+            <span class="nav-label">{{ item.title }}</span>
+          </router-link>
+        </template>
+        <div v-if="authStore.isSuperAdmin" class="nav-section" role="presentation">
+          <span class="nav-section-label">Super-admin</span>
         </div>
         <router-link
-          v-for="item in section.items"
-          :key="item.name"
-          :to="companyPath(item.path)"
+          v-if="authStore.isSuperAdmin"
+          :to="companyPath('/modules')"
           class="nav-link"
-          :class="{ active: isItemActive(item.path) }"
-          :title="item.title"
           active-class="active"
         >
-          <component :is="moduleIcon(item.icon)" :size="22" stroke-width="1.8" />
-          <span class="nav-label">{{ item.title }}</span>
+          <IconPuzzle :size="22" stroke-width="1.8" />
+          <span class="nav-label">Módulos</span>
         </router-link>
-      </template>
-      <div v-if="authStore.isSuperAdmin" class="nav-section" role="presentation">
-        <span class="nav-section-label">Super-admin</span>
-      </div>
-      <router-link
-        v-if="authStore.isSuperAdmin"
-        :to="companyPath('/modules')"
-        class="nav-link"
-        active-class="active"
-      >
-        <IconPuzzle :size="22" stroke-width="1.8" />
-        <span class="nav-label">Módulos</span>
-      </router-link>
-      <router-link
-        v-if="authStore.isSuperAdmin"
-        :to="companyPath('/plans')"
-        class="nav-link"
-        active-class="active"
-      >
-        <IconCreditCard :size="22" stroke-width="1.8" />
-        <span class="nav-label">Planes</span>
-      </router-link>
-    </nav>
+        <router-link
+          v-if="authStore.isSuperAdmin"
+          :to="companyPath('/plans')"
+          class="nav-link"
+          active-class="active"
+        >
+          <IconCreditCard :size="22" stroke-width="1.8" />
+          <span class="nav-label">Planes</span>
+        </router-link>
+      </nav>
+    </div>
 
     <div class="sidebar-bottom">
       <!-- Enlace a la documentación — se abre en pestaña nueva -->
@@ -106,7 +176,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { useTheme } from '@/composables/useTheme';
 import { useCompanyPath } from '@/composables/useCompanyPath';
@@ -124,7 +194,11 @@ import {
   IconBook,
   IconPuzzle,
   IconCreditCard,
+  IconLayoutGrid,
+  IconArrowsUpDown,
+  IconCheck,
 } from '@tabler/icons-vue';
+import UiDropdown from '@/components/ui/UiDropdown.vue';
 
 const route = useRoute();
 const { companyPath } = useCompanyPath();
@@ -149,6 +223,18 @@ const businessSections = computed(() =>
   sections.value.filter((section) => section.key !== 'home' && section.key !== 'platform'),
 );
 
+const isSectionMenuOpen = ref(false);
+
+const selectedSectionLabel = computed(
+  () =>
+    businessSections.value.find((section) => section.key === selectedSection.value)?.label ??
+    'Todas las líneas',
+);
+
+function selectSection(key: string) {
+  selectedSection.value = key;
+}
+
 const visibleSections = computed(() =>
   selectedSection.value === 'all'
     ? sections.value
@@ -159,6 +245,19 @@ const visibleSections = computed(() =>
           section.key === 'platform',
       ),
 );
+
+const homeSections = computed(() =>
+  visibleSections.value.filter((section) => section.key === 'home'),
+);
+const contentSections = computed(() =>
+  visibleSections.value.filter((section) => section.key !== 'home'),
+);
+
+// Al cerrar el menú (teleportado fuera del aside) el puntero puede haber
+// quedado fuera: se agenda el colapso como un mouseleave normal.
+watch(isSectionMenuOpen, (open) => {
+  if (!open) handleMouseLeave();
+});
 
 watch(
   businessSections,
@@ -172,6 +271,41 @@ watch(
   },
   { immediate: true },
 );
+// --- Scroll de la navegación ---
+const navRef = ref<HTMLElement | null>(null);
+const canScrollUp = ref(false);
+const canScrollDown = ref(false);
+let resizeObserver: ResizeObserver | null = null;
+
+/** Muestra el desvanecido solo hacia donde queda contenido oculto. */
+function updateScrollHints() {
+  const nav = navRef.value;
+  if (!nav) return;
+  canScrollUp.value = nav.scrollTop > 1;
+  canScrollDown.value = nav.scrollTop + nav.clientHeight < nav.scrollHeight - 1;
+}
+
+/** Si la página activa quedó abajo, la trae a la vista sin mover el resto. */
+function revealActiveLink() {
+  navRef.value
+    ?.querySelector<HTMLElement>('.nav-link.active')
+    ?.scrollIntoView({ block: 'nearest' });
+  updateScrollHints();
+}
+
+onMounted(() => {
+  if (typeof ResizeObserver !== 'undefined' && navRef.value) {
+    resizeObserver = new ResizeObserver(updateScrollHints);
+    resizeObserver.observe(navRef.value);
+  }
+  void nextTick(revealActiveLink);
+});
+
+onBeforeUnmount(() => resizeObserver?.disconnect());
+
+watch(visibleSections, () => void nextTick(updateScrollHints));
+watch(() => route.path, () => void nextTick(revealActiveLink));
+
 const {
   isSidebarExpanded,
   isSidebarPinned,
@@ -218,7 +352,7 @@ const {
 
 .sidebar.is-expanded .nav-link {
   justify-content: flex-start;
-  padding: var(--space-2) var(--space-3);
+  padding: 9px var(--space-3);
   gap: var(--space-3);
 }
 
@@ -226,7 +360,7 @@ const {
   opacity: 0;
   width: 0;
   overflow: hidden;
-  margin-left: -8px;
+  margin-left: 0;
   transition: opacity 0.1s ease, width 0s ease 0.15s, margin 0s ease 0.15s;
 }
 
@@ -235,19 +369,107 @@ const {
 }
 
 /* SIDEBAR NAV */
+.sidebar-scroll {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Desvanecidos superior e inferior: solo cuando hay contenido oculto. */
+.sidebar-scroll::before,
+.sidebar-scroll::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 36px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  z-index: 1;
+}
+
+.sidebar-scroll::before {
+  top: 0;
+  background: linear-gradient(to bottom, var(--bg-sidebar), transparent);
+}
+
+.sidebar-scroll::after {
+  bottom: 0;
+  background: linear-gradient(to top, var(--bg-sidebar) 15%, transparent);
+}
+
+.sidebar-scroll.has-more-above::before,
+.sidebar-scroll.has-more-below::after {
+  opacity: 1;
+}
+
+.sidebar-nav {
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  /* Reserva el canal de la barra a ambos lados: el contenido queda simétrico. */
+  scrollbar-gutter: stable both-edges;
+  overscroll-behavior: contain;
+  /* Barra fina e invisible hasta que el puntero o el foco están en el menú. */
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+  transition: scrollbar-color 0.2s ease;
+}
+
+/* Con poco alto, los ítems no se aplastan: se desplaza la lista. */
+.sidebar-nav > * {
+  flex-shrink: 0;
+}
+
+.sidebar-nav:hover,
+.sidebar-nav:focus-within {
+  scrollbar-color: var(--border) transparent;
+}
+
+.sidebar-nav::-webkit-scrollbar {
+  width: 4px;
+}
+
+.sidebar-nav::-webkit-scrollbar-thumb {
+  background: transparent;
+}
+
+.sidebar-nav:hover::-webkit-scrollbar-thumb,
+.sidebar-nav:focus-within::-webkit-scrollbar-thumb {
+  background: var(--border);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-scroll::before,
+  .sidebar-scroll::after {
+    transition: none;
+  }
+}
+
 .sidebar-nav {
   flex: 1;
   display: flex;
   flex-direction: column;
-  padding: var(--space-2) 6px;
+  padding: var(--space-2) 2px;
   gap: 2px;
+}
+
+/* 2px + 4px del canal de la barra = 6px, igual que .sidebar-bottom:
+   íconos de arriba y de abajo quedan en el mismo eje. */
+.sidebar.is-expanded .sidebar-nav,
+.sidebar.mobile-open .sidebar-nav {
+  gap: var(--space-1);
 }
 
 .nav-link {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: var(--space-3);
+  /* Colapsado: sin gap, el ícono queda centrado exacto. */
+  gap: 0;
   padding: 10px 0;
   border-radius: var(--radius);
   text-decoration: none;
@@ -339,7 +561,7 @@ const {
   }
   .sidebar.mobile-open .nav-link {
     justify-content: flex-start;
-    padding: var(--space-2) var(--space-3);
+    padding: 9px var(--space-3);
     gap: var(--space-3);
   }
 }
@@ -348,7 +570,7 @@ const {
 .nav-section {
   display: flex;
   align-items: center;
-  margin: var(--space-2) var(--space-2) 2px;
+  margin: var(--space-2) var(--space-3);
   min-height: 1px;
   border-top: 1px solid var(--border);
 }
@@ -366,7 +588,7 @@ const {
 .sidebar.is-expanded .nav-section,
 .sidebar.mobile-open .nav-section {
   border-top: none;
-  margin: var(--space-3) var(--space-3) var(--space-1);
+  margin: var(--space-4) var(--space-3) var(--space-2);
 }
 
 .sidebar.is-expanded .nav-section-label,
@@ -374,34 +596,112 @@ const {
   display: inline;
 }
 
-.module-switcher {
+/* SELECTOR DE LÍNEA DE NEGOCIO
+   Mismo lenguaje visual que el switcher de organización (AppTopbar):
+   disparador plano con ícono + nombre + flechas, ítems con check. */
+.section-switcher {
   display: none;
-  flex-direction: column;
-  gap: var(--space-1);
-  margin: var(--space-2) var(--space-3) var(--space-3);
-  padding-bottom: var(--space-3);
-  border-bottom: 1px solid var(--border);
+  margin: var(--space-2) 0 0;
 }
 
-.sidebar.is-expanded .module-switcher,
-.sidebar.mobile-open .module-switcher {
+.sidebar.is-expanded .section-switcher,
+.sidebar.mobile-open .section-switcher {
+  display: block;
+}
+
+.section-trigger {
   display: flex;
-}
-
-.module-switcher-label {
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.module-switcher-select {
+  align-items: center;
+  gap: var(--space-2);
   width: 100%;
-  padding: var(--space-2);
+  height: 32px;
+  padding: var(--space-1) var(--space-3);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: var(--bg-app);
+  background: none;
   color: var(--text-main);
+  font-family: inherit;
+  cursor: pointer;
+  transition: background-color 0.15s;
+  white-space: nowrap;
+}
+
+.section-trigger:hover {
+  background-color: var(--bg-hover);
+}
+
+.section-trigger-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
   font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.section-arrows {
+  flex-shrink: 0;
+  color: var(--text-light);
+}
+
+/* Ítems del menú: copia de los de AppTopbar (estilos scoped en cada uno). */
+.dropdown-divider {
+  height: 1px;
+  background-color: var(--border);
+  margin: var(--space-1) 0;
+}
+
+.dropdown-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: none;
+  border-radius: var(--radius);
+  background: transparent;
+  font-family: inherit;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.dropdown-item:hover {
+  background-color: var(--bg-hover);
+  color: var(--text-main);
+}
+
+.dropdown-item.active {
+  color: var(--text-main);
+  background-color: var(--bg-hover);
+}
+
+.dropdown-item-count {
+  margin-left: auto;
+  font-size: var(--text-xs);
+  color: var(--text-light);
+}
+
+.dropdown-item-count + .check-icon {
+  margin-left: 0;
+}
+
+.check-icon {
+  margin-left: auto;
+  color: var(--primary);
+}
+
+.dropdown-section-label {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--text-light);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
 }
 </style>
