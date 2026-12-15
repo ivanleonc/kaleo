@@ -354,6 +354,7 @@ const {
   justify-content: flex-start;
   padding: 9px var(--space-3);
   gap: var(--space-3);
+  aspect-ratio: auto;
 }
 
 .sidebar .nav-label {
@@ -410,35 +411,45 @@ const {
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
-  /* Reserva el canal de la barra a ambos lados: el contenido queda simétrico. */
-  scrollbar-gutter: stable both-edges;
   overscroll-behavior: contain;
-  /* Barra fina e invisible hasta que el puntero o el foco están en el menú. */
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
-  transition: scrollbar-color 0.2s ease;
-}
-
-/* Con poco alto, los ítems no se aplastan: se desplaza la lista. */
-.sidebar-nav > * {
-  flex-shrink: 0;
-}
-
-.sidebar-nav:hover,
-.sidebar-nav:focus-within {
-  scrollbar-color: var(--border) transparent;
+  /* Colapsado: sin barra visible ni espacio reservado, así el ícono queda
+     centrado y el botón conserva su ancho. Se desplaza con la rueda/teclado
+     y el desvanecido indica que hay más opciones. */
+  scrollbar-width: none;
 }
 
 .sidebar-nav::-webkit-scrollbar {
+  display: none;
+}
+
+/* Expandido: barra fina a la derecha, visible solo con puntero o foco. */
+.sidebar.is-expanded .sidebar-nav,
+.sidebar.mobile-open .sidebar-nav {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+  scrollbar-gutter: stable;
+}
+
+.sidebar.is-expanded .sidebar-nav:hover,
+.sidebar.is-expanded .sidebar-nav:focus-within,
+.sidebar.mobile-open .sidebar-nav:hover,
+.sidebar.mobile-open .sidebar-nav:focus-within {
+  scrollbar-color: var(--border) transparent;
+}
+
+.sidebar.is-expanded .sidebar-nav::-webkit-scrollbar,
+.sidebar.mobile-open .sidebar-nav::-webkit-scrollbar {
+  display: block;
   width: 4px;
 }
 
-.sidebar-nav::-webkit-scrollbar-thumb {
+.sidebar.is-expanded .sidebar-nav::-webkit-scrollbar-thumb,
+.sidebar.mobile-open .sidebar-nav::-webkit-scrollbar-thumb {
   background: transparent;
 }
 
-.sidebar-nav:hover::-webkit-scrollbar-thumb,
-.sidebar-nav:focus-within::-webkit-scrollbar-thumb {
+.sidebar.is-expanded .sidebar-nav:hover::-webkit-scrollbar-thumb,
+.sidebar.mobile-open .sidebar-nav:hover::-webkit-scrollbar-thumb {
   background: var(--border);
 }
 
@@ -453,12 +464,11 @@ const {
   flex: 1;
   display: flex;
   flex-direction: column;
-  padding: var(--space-2) 2px;
+  /* 6px igual que .sidebar-bottom: íconos de arriba y abajo en el mismo eje. */
+  padding: var(--space-2) 6px;
   gap: 2px;
 }
 
-/* 2px + 4px del canal de la barra = 6px, igual que .sidebar-bottom:
-   íconos de arriba y de abajo quedan en el mismo eje. */
 .sidebar.is-expanded .sidebar-nav,
 .sidebar.mobile-open .sidebar-nav {
   gap: var(--space-1);
@@ -468,22 +478,23 @@ const {
   display: flex;
   align-items: center;
   justify-content: center;
-  /* Colapsado: sin gap, el ícono queda centrado exacto. */
+  /* Colapsado: alto = ancho (40×40), el resaltado activo/hover es cuadrado. */
   gap: 0;
-  padding: 10px 0;
+  padding: 0;
+  aspect-ratio: 1;
   border-radius: var(--radius);
   text-decoration: none;
   font-size: var(--text-sm);
   font-weight: 400;
   color: var(--text-muted);
-  transition: all 0.15s;
+  /* Solo color: animar tamaño hace que el cuadrado se deforme al expandir. */
+  transition: color 0.15s, background-color 0.15s;
   border: none;
   background: none;
   cursor: pointer;
   width: 100%;
   text-align: left;
   white-space: nowrap;
-  min-height: 30px;
 }
 .nav-link:hover {
   color: var(--text-main);
@@ -563,6 +574,7 @@ const {
     justify-content: flex-start;
     padding: 9px var(--space-3);
     gap: var(--space-3);
+    aspect-ratio: auto;
   }
 }
 
