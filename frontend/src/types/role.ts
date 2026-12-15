@@ -22,6 +22,8 @@ export interface Role {
   is_system?: boolean;
   company_id: string | null;
   permissions: Permission[];
+  /** Personas con el rol en la empresa activa. */
+  members_count?: number;
 }
 
 export interface RolePayload {

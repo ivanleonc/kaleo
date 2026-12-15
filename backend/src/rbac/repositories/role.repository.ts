@@ -204,12 +204,20 @@ export class RoleRepository {
     this.assertCompany(companyId);
     const query = `
       SELECT r.id, r.name, r.company_id, r.description, r.color,
+        (r.company_id IS NULL) AS is_system,
         COALESCE(
           json_agg(
             json_build_object('id', p.id, 'code', p.code, 'name', p.name, 'module', p.module)
           ) FILTER (WHERE p.id IS NOT NULL),
           '[]'
-        ) as permissions
+        ) as permissions,
+        -- Subconsulta: un JOIN aquí multiplicaría las filas de permisos.
+        -- Cuenta todas las asignaciones (como el bloqueo de delete()).
+        (
+          SELECT COUNT(DISTINCT mr.membership_id)::int
+          FROM membership_roles mr
+          WHERE mr.company_id = $1 AND mr.role_id = r.id
+        ) AS members_count
       FROM roles r
       LEFT JOIN role_permissions rp ON r.id = rp.role_id
       LEFT JOIN permissions p ON rp.permission_id = p.id

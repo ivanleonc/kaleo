@@ -2,22 +2,17 @@
   <AuthenticatedLayout>
     <div class="roles-container">
       <UiPageHeader
-        title="Roles y Permisos"
-        subtitle="Consulta y crea niveles de acceso para tu organización."
+        title="Roles y permisos"
+        subtitle="Define qué puede ver y hacer cada persona en los módulos de tu empresa."
       >
         <template #actions>
-          <UiButton v-permission="Permissions.ROLES.CREATE" @click="openCreateModal" width="auto">
-            <IconPlus :size="16" /> Crear Nuevo Rol
+          <UiButton v-permission="Permissions.ROLES.CREATE" width="auto" @click="openCreate()">
+            <IconPlus :size="16" /> Crear rol
           </UiButton>
         </template>
       </UiPageHeader>
 
-      <div
-        v-if="isLoading"
-        class="skeleton-grid"
-        role="status"
-        aria-busy="true"
-      >
+      <div v-if="isLoading" class="skeleton-grid" role="status" aria-busy="true">
         <span class="sr-only">Cargando roles…</span>
         <div v-for="n in 3" :key="n" class="skeleton-card" aria-hidden="true">
           <div class="skeleton skeleton-card-title"></div>
@@ -33,64 +28,136 @@
         @retry="fetchData"
       />
 
-      <UiEmptyState
-        v-else-if="roles.length === 0"
-        title="No hay roles todavía"
-        description="Crea tu primer rol personalizado para organizar los accesos."
-      >
-        <template #icon>
-          <IconShield :size="48" stroke-width="1.5" />
-        </template>
-        <template #action>
-          <UiButton v-permission="Permissions.ROLES.CREATE" width="auto" @click="openCreateModal">
-            <IconPlus :size="16" /> Crear Nuevo Rol
-          </UiButton>
-        </template>
-      </UiEmptyState>
+      <template v-else>
+        <div class="roles-toolbar">
+          <UiSearchInput
+            v-model="roleSearch"
+            class="roles-search"
+            placeholder="Buscar rol…"
+            aria-label="Buscar rol"
+          />
+          <p class="roles-count">
+            {{ systemRoles.length }} del sistema · {{ customRoles.length }} personalizados
+          </p>
+        </div>
 
-      <div v-else class="roles-grid">
-        <RoleCard
-          v-for="role in roles"
-          :key="role.id"
-          :role="role"
-          :permission-catalog="permissionCatalog"
-          @edit="openEditModal"
-          @delete="openDeleteModal"
-        />
-      </div>
+        <section v-if="filteredSystemRoles.length > 0" class="roles-section">
+          <header class="roles-section-header">
+            <h2 class="roles-section-title">Roles del sistema</h2>
+            <p class="roles-section-description">
+              Comunes a todas las empresas. Duplícalos para crear una versión propia.
+            </p>
+          </header>
+          <div class="roles-grid">
+            <RoleCard
+              v-for="role in filteredSystemRoles"
+              :key="role.id"
+              :role="role"
+              :rows="matrixRows"
+              @view="openView"
+              @duplicate="openDuplicate"
+            />
+          </div>
+        </section>
+
+        <section class="roles-section">
+          <header class="roles-section-header">
+            <h2 class="roles-section-title">Roles de la empresa</h2>
+            <p class="roles-section-description">
+              Creados para tu equipo. Puedes editarlos o eliminarlos cuando no tengan miembros.
+            </p>
+          </header>
+
+          <UiEmptyState
+            v-if="filteredCustomRoles.length === 0"
+            :title="roleSearch ? 'Sin resultados' : 'Aún no hay roles personalizados'"
+            :description="
+              roleSearch
+                ? 'Ningún rol coincide con la búsqueda.'
+                : 'Crea un rol a partir de uno del sistema y ajusta su acceso por módulo.'
+            "
+          >
+            <template #icon>
+              <IconShield :size="48" stroke-width="1.5" />
+            </template>
+            <template v-if="!roleSearch" #action>
+              <UiButton v-permission="Permissions.ROLES.CREATE" width="auto" @click="openCreate()">
+                <IconPlus :size="16" /> Crear rol
+              </UiButton>
+            </template>
+          </UiEmptyState>
+
+          <div v-else class="roles-grid">
+            <RoleCard
+              v-for="role in filteredCustomRoles"
+              :key="role.id"
+              :role="role"
+              :rows="matrixRows"
+              @view="openView"
+              @edit="openEdit"
+              @duplicate="openDuplicate"
+              @delete="openDeleteModal"
+            />
+          </div>
+        </section>
+      </template>
     </div>
 
+    <!-- Editor único: crear, editar y ver (solo lectura) -->
     <UiFormModal
-      v-model="isModalOpen"
-      title="Crear rol personalizado"
-      description="Define el alcance del rol y los permisos que tendrá."
+      v-model="isEditorOpen"
+      :title="editorTitle"
+      :description="editorDescription"
       size="large"
-      :confirm-on-dirty="true"
-      :dirty="isCreateDirty"
-      submit-label="Guardar rol"
+      :confirm-on-dirty="editorMode !== 'view'"
+      :dirty="isDirty"
+      :submit-label="editorMode === 'create' ? 'Crear rol' : 'Guardar cambios'"
       :loading="isSaving"
-      footer-hint="Podrás ajustar el nombre, el color y los permisos más adelante."
-      @submit="handleCreateSubmit"
+      :hide-footer="editorMode === 'view'"
+      :footer-hint="footerHint"
+      @submit="handleSubmit"
     >
       <UiAlert v-if="errorMsg" type="error">{{ errorMsg }}</UiAlert>
 
-      <UiFormSection
-        title="Información del rol"
-        description="Un nombre claro y un color ayudan a identificarlo en la tabla de miembros."
+      <UiTabs
+        v-if="editorMode !== 'view'"
+        v-model="editorTab"
+        :tabs="editorTabs"
+        group-label="Secciones del rol"
+        variant="pills"
+        panel-id-prefix="role-editor"
+      />
+
+      <div
+        v-show="editorMode !== 'view' && editorTab === 'info'"
+        id="role-editor-panel-info"
+        role="tabpanel"
+        aria-labelledby="role-editor-tab-info"
+        class="editor-panel"
       >
+        <div v-if="editorMode === 'create'" class="start-from">
+          <UiSelect
+            v-model="startFrom"
+            label="Partir de"
+            :options="startFromOptions"
+            :clearable="false"
+            hint="Precarga los permisos; luego puedes ajustarlos en la pestaña Permisos."
+          />
+        </div>
+
         <div class="form-grid">
           <div class="span-2">
             <UiInput
               v-model="form.name"
-              label="Nombre del Rol"
-              placeholder="Ej: Gestor de Finanzas"
+              label="Nombre del rol"
+              placeholder="Ej: Analista de energía"
               required
             />
           </div>
           <div class="span-2">
             <UiTextarea
               v-model="form.description"
-              label="Descripción (Opcional)"
+              label="Descripción (opcional)"
               placeholder="¿Qué hace este rol?"
               :rows="3"
             />
@@ -98,155 +165,105 @@
           <div class="color-row">
             <UiInput
               v-model="form.color"
-              label="Color (Opcional)"
+              label="Color (opcional)"
               placeholder="#8b5cf6"
-              :error="createColorError"
+              :error="colorError"
             />
-            <label
-              class="color-preview"
-              :style="colorPreviewStyle(form.color)"
-              title="Elegir color"
-            >
+            <label class="color-preview" :style="colorPreviewStyle(form.color)" title="Elegir color">
               <input
                 type="color"
                 class="color-input"
                 :value="form.color || '#8b5cf6'"
                 aria-label="Elegir color del rol"
-                @input="setColor('create', $event)"
+                @input="form.color = ($event.target as HTMLInputElement).value"
               />
             </label>
           </div>
         </div>
-      </UiFormSection>
+      </div>
 
-      <UiFormSection
-        title="Permisos"
-        description="Solo se muestran los permisos de los módulos que tiene la empresa, agrupados por módulo."
+      <div
+        v-show="editorMode === 'view' || editorTab === 'permissions'"
+        id="role-editor-panel-permissions"
+        role="tabpanel"
+        :aria-labelledby="editorMode === 'view' ? undefined : 'role-editor-tab-permissions'"
+        class="editor-panel"
       >
-        <UiDualListbox
+        <p v-if="editorMode !== 'view'" class="editor-hint">
+          Elige el nivel de acceso por módulo o ajusta acciones puntuales. Crear, editar o
+          eliminar incluye siempre ver el módulo.
+        </p>
+        <PermissionMatrix
           v-model="form.permissionIds"
-          :available="createPermissionItems"
-          :selected="createPermissionItems"
-          available-label="Disponibles"
-          selected-label="Asignados al Rol"
+          :permissions="allPermissions"
+          :readonly="editorMode === 'view'"
         />
-      </UiFormSection>
+      </div>
     </UiFormModal>
 
-  <!-- Edit Modal -->
-  <UiFormModal
-    v-model="isEditModalOpen"
-    title="Editar rol"
-    description="Actualiza la información y los permisos del rol."
-    size="large"
-    :confirm-on-dirty="true"
-    :dirty="isEditDirty"
-    submit-label="Guardar cambios"
-    :loading="isSaving"
-    @submit="handleEditSubmit"
-  >
-    <UiAlert v-if="errorMsg" type="error">{{ errorMsg }}</UiAlert>
-
-    <UiFormSection
-      title="Información del rol"
-      description="Un nombre claro y un color ayudan a identificarlo en la tabla de miembros."
+    <!-- Eliminar -->
+    <UiConfirmDialog
+      v-model="isDeleteModalOpen"
+      title="Eliminar rol"
+      :loading="isSaving"
+      :error="errorMsg"
+      confirm-label="Eliminar"
+      :require-typed-confirmation="deleteBlocked ? null : (deleteTarget?.name ?? null)"
+      @confirm="handleDeleteSubmit"
     >
-      <div class="form-grid">
-        <div class="span-2">
-          <UiInput v-model="editForm.name" label="Nombre del Rol" required />
-        </div>
-        <div class="span-2">
-          <UiTextarea
-            v-model="editForm.description"
-            label="Descripción (Opcional)"
-            placeholder="¿Qué hace este rol?"
-            :rows="3"
-          />
-        </div>
-        <div class="color-row">
-          <UiInput
-            v-model="editForm.color"
-            label="Color (Opcional)"
-            placeholder="#8b5cf6"
-            :error="editColorError"
-          />
-          <label
-            class="color-preview"
-            :style="colorPreviewStyle(editForm.color)"
-            title="Elegir color"
-          >
-            <input
-              type="color"
-              class="color-input"
-              :value="editForm.color || '#8b5cf6'"
-              aria-label="Elegir color del rol"
-              @input="setColor('edit', $event)"
-            />
-          </label>
-        </div>
-      </div>
-    </UiFormSection>
-
-    <UiFormSection
-      title="Permisos"
-      description="Selecciona las acciones que podrán realizar los miembros con este rol."
-    >
-      <UiDualListbox
-        v-model="editForm.permissionIds"
-        :available="editPermissionItems"
-        :selected="editPermissionItems"
-        available-label="Disponibles"
-        selected-label="Asignados al Rol"
-      />
-    </UiFormSection>
-  </UiFormModal>
-
-  <!-- Delete Confirmation Modal -->
-  <UiConfirmDialog
-    v-model="isDeleteModalOpen"
-    title="Eliminar rol"
-    :loading="isSaving"
-    :error="errorMsg"
-    confirm-label="Eliminar"
-    :require-typed-confirmation="deleteTarget?.name ?? null"
-    @confirm="handleDeleteSubmit"
-  >
-    ¿Estás seguro de eliminar el rol <strong>{{ deleteTarget?.name }}</strong>? Esta acción
-    no se puede deshacer y quitará el acceso a los miembros que lo tengan asignado.
-  </UiConfirmDialog>
+      <template v-if="deleteBlocked">
+        El rol <strong>{{ deleteTarget?.name }}</strong> está asignado a
+        {{ deleteTarget?.members_count }}
+        {{ deleteTarget?.members_count === 1 ? 'miembro' : 'miembros' }}. Reasígnalos desde
+        <router-link :to="{ path: companyPath('/members'), query: { roleId: deleteTarget?.id } }">
+          Miembros
+        </router-link>
+        antes de eliminarlo.
+      </template>
+      <template v-else>
+        ¿Eliminar el rol <strong>{{ deleteTarget?.name }}</strong>? Esta acción no se puede
+        deshacer.
+      </template>
+    </UiConfirmDialog>
   </AuthenticatedLayout>
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { roleService } from '@/services/role.service';
-import type { Role, Permission } from '@/types/role';
+import type { Permission, Role } from '@/types/role';
+import type { UiTabItem } from '@/types/ui';
 import { useCompanyPath } from '@/composables/useCompanyPath';
 import { useDirtyForm } from '@/composables/useDirtyForm';
 import { useCreateAction } from '@/composables/useCreateAction';
 import { useModal } from '@/composables/useModal';
+import { useToast } from '@/composables/useToast';
+import { Permissions } from '@/constants/permissions';
+import { apiErrorMessage } from '@/utils/error';
+import { buildMatrixRows } from '@/utils/permission-matrix';
 
 import AuthenticatedLayout from '@/layouts/AuthenticatedLayout.vue';
 import UiPageHeader from '@/components/ui/UiPageHeader.vue';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiFormModal from '@/components/ui/UiFormModal.vue';
 import UiConfirmDialog from '@/components/ui/UiConfirmDialog.vue';
-import UiFormSection from '@/components/ui/UiFormSection.vue';
 import UiInput from '@/components/ui/UiInput.vue';
 import UiTextarea from '@/components/ui/UiTextarea.vue';
+import UiSelect from '@/components/ui/UiSelect.vue';
+import UiTabs from '@/components/ui/UiTabs.vue';
+import UiSearchInput from '@/components/ui/UiSearchInput.vue';
 import UiAlert from '@/components/ui/UiAlert.vue';
-import UiDualListbox from '@/components/ui/UiDualListbox.vue';
 import UiEmptyState from '@/components/ui/UiEmptyState.vue';
 import UiErrorState from '@/components/ui/UiErrorState.vue';
 import RoleCard from '@/components/features/roles/RoleCard.vue';
-import { useToast } from '@/composables/useToast';
-import { Permissions } from '@/constants/permissions';
-import { apiErrorMessage } from '@/utils/error';
-import { moduleCategory } from '@/utils/module-catalog';
+import PermissionMatrix from '@/components/features/roles/PermissionMatrix.vue';
 import { IconShield, IconPlus } from '@tabler/icons-vue';
 
+type EditorMode = 'create' | 'edit' | 'view';
+
 const toast = useToast();
-const { companyId } = useCompanyPath();
+const { companyId, companyPath } = useCompanyPath();
+
 const roles = ref<Role[]>([]);
 const allPermissions = ref<Permission[]>([]);
 const isLoading = ref(true);
@@ -254,163 +271,194 @@ const loadError = ref<string | null>(null);
 const isSaving = ref(false);
 const errorMsg = ref('');
 
-// --- Modales con useModal (consistente con MembersView/BranchesView) ---
-const createModal = useModal();
-const isModalOpen = createModal.isOpen;
+const matrixRows = computed(() => buildMatrixRows(allPermissions.value));
 
-const editModal = useModal<Role>();
-const isEditModalOpen = editModal.isOpen;
+// --- Listado ---
+const roleSearch = ref('');
+const byName = (a: Role, b: Role) => a.name.localeCompare(b.name, 'es');
+const SYSTEM_ORDER = ['Owner', 'Admin', 'Viewer'];
+const systemRoles = computed(() =>
+  roles.value
+    .filter((role) => role.is_system)
+    .sort((a, b) => SYSTEM_ORDER.indexOf(a.name) - SYSTEM_ORDER.indexOf(b.name)),
+);
+const customRoles = computed(() => roles.value.filter((role) => !role.is_system).sort(byName));
 
-const deleteModal = useModal<{ id: string; name: string }>();
-const isDeleteModalOpen = deleteModal.isOpen;
-const deleteTarget = deleteModal.target;
+function matchesSearch(role: Role): boolean {
+  const term = roleSearch.value.trim().toLocaleLowerCase('es');
+  return !term || role.name.toLocaleLowerCase('es').includes(term);
+}
+const filteredSystemRoles = computed(() => systemRoles.value.filter(matchesSearch));
+const filteredCustomRoles = computed(() => customRoles.value.filter(matchesSearch));
 
-// --- Formularios ---
+// --- Editor ---
+const isEditorOpen = ref(false);
+const editorMode = ref<EditorMode>('create');
+const editorTab = ref<'info' | 'permissions'>('info');
+const editingRole = ref<Role | null>(null);
 const form = reactive({ name: '', description: '', color: '', permissionIds: [] as string[] });
-const editForm = reactive({ id: '', name: '', description: '', color: '', permissionIds: [] as string[] });
+
+const editorTabs = computed<UiTabItem[]>(() => [
+  { value: 'info', label: 'Información' },
+  { value: 'permissions', label: 'Permisos', count: form.permissionIds.length },
+]);
+
+const editorTitle = computed(() => {
+  if (editorMode.value === 'create') return 'Crear rol';
+  if (editorMode.value === 'view') return editingRole.value?.name ?? 'Rol';
+  return `Editar ${editingRole.value?.name ?? 'rol'}`;
+});
+const editorDescription = computed(() => {
+  if (editorMode.value === 'view') {
+    return editingRole.value?.is_system
+      ? 'Rol del sistema, común a todas las empresas. Duplícalo para personalizarlo.'
+      : 'Acceso del rol por módulo.';
+  }
+  return 'Ponle un nombre claro y decide a qué módulos tendrá acceso.';
+});
+const footerHint = computed(() =>
+  editorMode.value === 'create' ? 'Podrás ajustar el rol más adelante.' : '',
+);
+
+const { isDirty, capture: snapshotForm } = useDirtyForm(() => ({
+  name: form.name,
+  description: form.description,
+  color: form.color,
+  permissionIds: [...form.permissionIds].sort(),
+}));
 
 // El color es opcional, pero si se escribe debe ser un hex válido.
 const hexColorRegex = /^#[0-9a-fA-F]{6}$/;
-const createColorError = computed(() =>
+const colorError = computed(() =>
   form.color.trim() && !hexColorRegex.test(form.color.trim())
     ? 'Formato inválido. Usa 6 dígitos hexadecimales, ej. #8b5cf6.'
-    : null
-);
-const editColorError = computed(() =>
-  editForm.color.trim() && !hexColorRegex.test(editForm.color.trim())
-    ? 'Formato inválido. Usa 6 dígitos hexadecimales, ej. #8b5cf6.'
-    : null
+    : null,
 );
 const colorPreviewStyle = (value: string) =>
   hexColorRegex.test(value.trim()) ? { backgroundColor: value.trim() } : undefined;
 
-function setColor(target: 'create' | 'edit', event: Event) {
-  const value = (event.target as HTMLInputElement).value;
-  if (target === 'create') form.color = value;
-  else editForm.color = value;
+/** "Partir de": en blanco, un rol del sistema o un rol de la empresa. */
+const startFrom = ref('blank');
+const startFromOptions = computed(() => [
+  { label: 'En blanco (sin permisos)', value: 'blank' },
+  ...systemRoles.value.map((role) => ({
+    label:
+      role.name === 'Viewer'
+        ? 'Solo lectura (como Viewer)'
+        : role.name === 'Owner'
+          ? 'Acceso total (como Owner)'
+          : `Como ${role.name}`,
+    value: role.id,
+  })),
+  ...customRoles.value.map((role) => ({ label: `Copiar "${role.name}"`, value: role.id })),
+]);
+
+watch(startFrom, (value) => {
+  if (editorMode.value !== 'create') return;
+  const source = roles.value.find((role) => role.id === value);
+  form.permissionIds = source ? source.permissions.map((p) => p.id) : [];
+});
+
+function fillForm(role: Role | null, overrides: Partial<typeof form> = {}) {
+  form.name = role?.name ?? '';
+  form.description = role?.description ?? '';
+  form.color = role?.color ?? '';
+  form.permissionIds = role?.permissions.map((p) => p.id) ?? [];
+  Object.assign(form, overrides);
 }
 
-const permissionCatalog = computed(
-  () => new Map(allPermissions.value.map((p) => [p.id, p])),
-);
-
-/** Orden: líneas de negocio → compartidos → plataforma; luego módulo y código. */
-function permissionSortKey(p: Permission): string {
-  const category = moduleCategory({
-    isCore: p.module_is_core ?? true,
-    vertical: p.module_vertical ?? null,
-  });
-  return `${String(category.order).padStart(3, '0')}|${p.module_name ?? p.module}|${p.code}`;
-}
-
-/**
- * Permisos ofrecidos en el editor: los de módulos asignados a la empresa,
- * más los que el rol ya tiene (para no perderlos al guardar).
- */
-function permissionItems(keepIds: string[] = []) {
-  const keep = new Set(keepIds);
-  return allPermissions.value
-    .filter((p) => p.available !== false || keep.has(p.id))
-    .sort((a, b) => permissionSortKey(a).localeCompare(permissionSortKey(b)))
-    .map((p) => ({
-      id: p.id,
-      label: p.name || p.code,
-      description: `${p.module_name ?? 'Plataforma'} · ${p.code}${
-        p.available === false ? ' · módulo no asignado' : ''
-      }`,
-    }));
-}
-
-const createPermissionItems = computed(() => permissionItems());
-const editInitialPermissionIds = ref<string[]>([]);
-const editPermissionItems = computed(() => permissionItems(editInitialPermissionIds.value));
-
-const { isDirty: isCreateDirty, capture: snapshotCreateForm } = useDirtyForm(() => ({
-  name: form.name,
-  description: form.description,
-  color: form.color,
-  permissionIds: [...form.permissionIds],
-}));
-
-const { isDirty: isEditDirty, capture: snapshotEditForm } = useDirtyForm(() => ({
-  name: editForm.name,
-  description: editForm.description,
-  color: editForm.color,
-  permissionIds: [...editForm.permissionIds],
-}));
-
-// --- Crear ---
-const openCreateModal = () => {
-  form.name = ''; form.description = ''; form.color = ''; form.permissionIds = [];
+function openEditor(mode: EditorMode, role: Role | null, tab: 'info' | 'permissions' = 'info') {
+  editorMode.value = mode;
+  editingRole.value = role;
+  editorTab.value = tab;
   errorMsg.value = '';
-  snapshotCreateForm();
-  createModal.open();
-};
+  isEditorOpen.value = true;
+}
 
-const handleCreateSubmit = async () => {
-  if (!companyId.value) return;
-  if (createColorError.value) { errorMsg.value = createColorError.value; return; }
-  isSaving.value = true;
-  errorMsg.value = '';
-  try {
-    await roleService.createRole({
-      name: form.name,
-      description: form.description.trim() || undefined,
-      color: form.color.trim() || undefined,
-      permissionIds: form.permissionIds,
-    });
-    createModal.close();
-    toast.success('Rol creado correctamente');
-    await fetchData();
-  } catch (error: any) {
-    errorMsg.value = apiErrorMessage(error, 'Error al crear el rol');
-  } finally {
-    isSaving.value = false;
+function openCreate() {
+  startFrom.value = 'blank';
+  fillForm(null);
+  snapshotForm();
+  openEditor('create', null);
+}
+
+function openDuplicate(role: Role) {
+  fillForm(role, { name: `${role.name} (copia)` });
+  startFrom.value = role.id;
+  snapshotForm();
+  openEditor('create', null);
+}
+
+function openEdit(role: Role) {
+  fillForm(role);
+  snapshotForm();
+  openEditor('edit', role);
+}
+
+function openView(role: Role) {
+  fillForm(role);
+  snapshotForm();
+  openEditor('view', role, 'permissions');
+}
+
+async function handleSubmit() {
+  if (editorMode.value === 'view') return;
+  if (!form.name.trim()) {
+    editorTab.value = 'info';
+    errorMsg.value = 'El nombre del rol es obligatorio.';
+    return;
   }
-};
+  if (colorError.value) {
+    editorTab.value = 'info';
+    errorMsg.value = colorError.value;
+    return;
+  }
 
-// --- Editar ---
-function openEditModal(role: Role) {
-  editForm.id = role.id;
-  editForm.name = role.name;
-  editForm.description = role.description || '';
-  editForm.color = role.color || '';
-  editForm.permissionIds = role.permissions.map((p) => p.id);
-  editInitialPermissionIds.value = [...editForm.permissionIds];
-  errorMsg.value = '';
-  snapshotEditForm();
-  editModal.open(role);
-}
-
-async function handleEditSubmit() {
-  if (editColorError.value) { errorMsg.value = editColorError.value; return; }
   isSaving.value = true;
   errorMsg.value = '';
+  const payload = {
+    name: form.name.trim(),
+    description: form.description.trim() || undefined,
+    color: form.color.trim() || undefined,
+    permissionIds: form.permissionIds,
+  };
   try {
-    await roleService.updateRole(editForm.id, {
-      name: editForm.name,
-      description: editForm.description.trim() || undefined,
-      color: editForm.color.trim() || undefined,
-      permissionIds: editForm.permissionIds,
-    });
-    editModal.close();
-    toast.success('Rol actualizado correctamente');
+    if (editorMode.value === 'create') {
+      await roleService.createRole(payload);
+      toast.success('Rol creado correctamente');
+    } else if (editingRole.value) {
+      await roleService.updateRole(editingRole.value.id, payload);
+      toast.success('Rol actualizado correctamente');
+    }
+    isEditorOpen.value = false;
     await fetchData();
-  } catch (error: any) {
-    errorMsg.value = apiErrorMessage(error, 'Error al actualizar el rol');
+  } catch (error) {
+    errorMsg.value = apiErrorMessage(
+      error,
+      editorMode.value === 'create' ? 'Error al crear el rol' : 'Error al actualizar el rol',
+    );
   } finally {
     isSaving.value = false;
   }
 }
 
 // --- Eliminar ---
+const deleteModal = useModal<Role>();
+const isDeleteModalOpen = deleteModal.isOpen;
+const deleteTarget = deleteModal.target;
+const deleteBlocked = computed(() => (deleteTarget.value?.members_count ?? 0) > 0);
+
 function openDeleteModal(role: Role) {
   errorMsg.value = '';
-  deleteModal.open({ id: role.id, name: role.name });
+  deleteModal.open(role);
 }
 
 async function handleDeleteSubmit() {
   if (!deleteTarget.value) return;
+  if (deleteBlocked.value) {
+    deleteModal.reset();
+    return;
+  }
   isSaving.value = true;
   errorMsg.value = '';
   try {
@@ -418,15 +466,15 @@ async function handleDeleteSubmit() {
     deleteModal.reset();
     toast.success('Rol eliminado correctamente');
     await fetchData();
-  } catch (error: any) {
+  } catch (error) {
     errorMsg.value = apiErrorMessage(error, 'Error al eliminar el rol');
   } finally {
     isSaving.value = false;
   }
 }
 
-// --- Fetch ---
-const fetchData = async () => {
+// --- Carga ---
+async function fetchData() {
   if (!companyId.value) return;
   isLoading.value = true;
   loadError.value = null;
@@ -442,22 +490,77 @@ const fetchData = async () => {
   } finally {
     isLoading.value = false;
   }
-};
+}
 
 onMounted(fetchData);
-useCreateAction(() => openCreateModal());
+useCreateAction(() => openCreate());
 </script>
 
 <style scoped>
 /* Estilos propios de RolesView.
-   Todo lo visual de cada tarjeta (role-card-header, module-group, perm-item…)
-   vive en RoleCard.vue (scoped allí). Solo quedan aquí los estilos
-   del contenedor y del formulario de crear/editar. */
+   Lo visual de cada tarjeta vive en RoleCard.vue y la matriz en
+   PermissionMatrix.vue. Aquí: contenedor, secciones y formulario. */
 
 .roles-container {
   display: flex;
   flex-direction: column;
-  gap: var(--space-8);
+  gap: var(--space-6);
+}
+
+.roles-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.roles-search {
+  flex: 1 1 240px;
+  max-width: 360px;
+}
+
+.roles-count {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.roles-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.roles-section-header {
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--border);
+}
+
+.roles-section-title {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.roles-section-description {
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.editor-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+}
+
+.editor-hint {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
 }
 
 .roles-grid {
